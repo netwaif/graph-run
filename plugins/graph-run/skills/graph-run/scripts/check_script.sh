@@ -6,15 +6,24 @@ f="${1:?usage: check_script.sh <file.js>}"
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
 errfile="$tmpdir/err"
-# .mjs로 복사 후 검사: package.json "type" 유무와 무관하게 ESM 문법으로 확실히 체크
+# Workflow 스크립트 방언(최상위 await·return)을 async 함수 본문으로 감싸 검사.
+# meta 줄의 export만 제거해 함수 안에서도 유효한 지역 선언이 되게 한다.
 mjscopy="$tmpdir/check.mjs"
-cp "$f" "$mjscopy"
+{
+  echo "async function __graph_run_check__() {"
+  sed 's/^export const meta = /const meta = /' "$f"
+  echo "}"
+} > "$mjscopy"
 if ! node --check "$mjscopy" 2>"$errfile"; then
   echo "FAIL: syntax"; cat "$errfile"; exit 1
 fi
 grep -q '^export const meta = {' "$f" || { echo "FAIL: 'export const meta = {' 없음"; exit 1; }
-# meta 블록 = 첫 'export const meta' 줄부터 첫 '^}' 줄까지
-meta=$(awk '/^export const meta = \{/{p=1} p{print} p&&/^\}/{exit}' "$f")
+# meta 블록 = 첫 'export const meta' 줄부터 첫 '^}' 줄까지(한 줄로 끝나는 meta도 지원)
+meta=$(awk '
+  /^export const meta = \{/ { print; if ($0 ~ /\}[[:space:]]*$/) exit; p=1; next }
+  p { print }
+  p && /^\}/ { exit }
+' "$f")
 if echo "$meta" | grep -Eq '\$\{|[A-Za-z_][A-Za-z0-9_]*\(' ; then
   echo "FAIL: meta는 순수 리터럴이어야 합니다(템플릿 보간·함수 호출 금지)"; exit 1
 fi

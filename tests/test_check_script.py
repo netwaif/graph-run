@@ -18,6 +18,13 @@ class TestCheck(unittest.TestCase):
     def test_meta_not_literal(self):
         r = run("export const meta = { name: `a${1}`, description: f(), phases: [] }\n")
         self.assertNotEqual(r.returncode, 0)
+    def test_workflow_dialect_ok(self):
+        r = run(
+            "export const meta = { name: 'a', description: 'b', phases: [] }\n"
+            "const r = await Promise.resolve(1)\n"
+            "return { r }\n"
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 if __name__ == "__main__":
     unittest.main()
