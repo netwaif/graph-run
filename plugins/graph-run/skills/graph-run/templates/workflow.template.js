@@ -48,8 +48,9 @@ function reportDropped(label, before, after, log) {
 //   phase('Make')
 //   const VERDICT = verdictSchema({ section: { type: 'string' } })
 //   const items = dedupBy(args.items, x => x.key); reportDropped('dedup', args.items.length, items.length, log)
-//   const { auto, spawned } = fanoutByData(items, x => x.needsJudgment, (x) => agent(`...${x.text}`, { schema: VERDICT, phase: 'Make' }))
-//   const results = await parallel(spawned.map(p => () => p))
+//   // mkAgent는 thunk를 반환한다 — parallel()이 부를 때 에이전트가 뜬다(던지면 그 슬롯만 null)
+//   const { auto, spawned } = fanoutByData(items, x => x.needsJudgment, (x) => () => agent(`...${x.text}`, { schema: VERDICT, phase: 'Make' }))
+//   const results = await parallel(spawned)
 //   for (const v of results.filter(Boolean)) routeByFailClass(v, { style: () => log('style fix'), facts: () => log('facts fix') }, v => log('unhandled ' + v.fail_class))
 const results = []
 return { results, note: '본문을 설계대로 채우세요' }

@@ -40,6 +40,13 @@ export function dedupBy(items, keyFn) {
   return out
 }
 
+// 데이터가 팬아웃 규모를 정한다. predicate가 true인 항목만 에이전트로 보내고
+// 나머지는 auto로 통과시킨다.
+// mkAgent는 에이전트를 **바로 호출하지 말고 thunk를 반환**해야 한다 — `(it, i) => () => agent(...)`.
+// fanoutByData는 mkAgent를 즉시 호출하므로, 값을 반환하면 parallel() 전에 에이전트가 떠서
+// "thunk가 던지면 그 슬롯만 null" 계약이 깨진다. thunk를 반환하면 결과를 그대로 넘길 수 있다:
+//   const { auto, spawned } = fanoutByData(items, p, (x) => () => agent(`...`, { schema, phase }))
+//   const results = await parallel(spawned)
 export function fanoutByData(items, predicate, mkAgent) {
   const auto = []; const spawned = []
   items.forEach((it, i) => { if (predicate(it, i)) spawned.push(mkAgent(it, i)); else auto.push(it) })
