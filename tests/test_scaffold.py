@@ -55,6 +55,34 @@ class TestScaffold(unittest.TestCase):
         with self.assertRaises(ValueError):
             scaffold(self.tmp, "../evil", dict(DEFAULTS))
 
+    def test_rejects_task_name_with_trailing_newline(self):
+        with self.assertRaises(ValueError):
+            scaffold(self.tmp, "demo\n", dict(DEFAULTS))
+
+    def test_rejects_absolute_config_path(self):
+        with self.assertRaises(ValueError):
+            scaffold(self.tmp, "demo", dict(DEFAULTS, workflows_dir="/tmp/x"))
+
+    def test_rejects_parent_escape_config_path(self):
+        with self.assertRaises(ValueError):
+            scaffold(self.tmp, "demo", dict(DEFAULTS, tasks_dir="../../x"))
+
+    def test_records_artifacts_dir(self):
+        acts = scaffold(self.tmp, "demo", dict(DEFAULTS))
+        rel = {r for _, r in acts}
+        self.assertIn("tasks/demo/artifacts", rel)
+        acts2 = scaffold(self.tmp, "demo", dict(DEFAULTS))
+        self.assertIn(("skipped", "tasks/demo/artifacts"), acts2)
+
+    def test_cli_warns_unknown_config_key(self):
+        cfgp = self.tmp / "graph-run.config.json"
+        cfgp.write_text(json.dumps({"workflows_dir": "flows", "bogus_key": 1}))
+        r = subprocess.run([sys.executable, str(SCRIPT), "--target", str(self.tmp), "--task", "w",
+                            "--config", str(cfgp)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("warning: 알 수 없는 설정 키: bogus_key", r.stderr)
+        self.assertIn("created flows/w.js", r.stdout)
+
     def test_cli_bad_config_file(self):
         missing = self.tmp / "does-not-exist.json"
         r = subprocess.run([sys.executable, str(SCRIPT), "--target", str(self.tmp), "--task", "c",
