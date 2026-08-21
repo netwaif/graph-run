@@ -1,0 +1,6 @@
+{
+  "name": "graph-run",
+  "private": true,
+  "type": "module",
+  "description": "테스트 실행 시 .js/.mjs 파일을 ESM으로 취급하기 위한 최소 package.json (MODULE_TYPELESS_PACKAGE_JSON 경고 방지 목적)"
+}
