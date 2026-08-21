@@ -1,0 +1,47 @@
+---
+name: graph-run
+description: Use when the user wants to run a task as a graph (isolated-context nodes, code-decided edges, externalized state) in Claude Code, or asks whether a task fits graph engineering. Triggers on "/graph-run <과제>", "그래프로 돌려줘", "그래프 엔지니어링으로 해줘", "이 작업 그래프에 맞아?", "워크플로우 그래프 설계해줘", "노드로 쪼개서 실행". Starts with a fit check (recommends a lighter method — plain session / loop / subagent fan-out — when the task does not branch on data), then design → approval gate → scaffold → Workflow run → resumable state.
+---
+
+# graph-run — 그래프 엔지니어링 실행기
+
+어떤 과제든 **노드(격리 컨텍스트)·에지(코드 분기)·상태(외부 파일)**로 설계해 실행한다. 도메인 내용은 이 스킬에 없다 — 과제마다 설계한다. 원칙: **판단은 모델에, 신뢰성은 코드에.**
+
+절차는 6단계이며 순서를 건너뛰지 않는다. 각 단계에서 지정된 참조 파일을 **읽고** 진행한다.
+
+## 0. 적합성 판정 — `references/fit-criteria.md`
+과제를 축별 질문에 대조해 네 갈래 중 하나로 판정한다: 일반 세션 권고 / 루프 권고 / 서브에이전트 팬아웃 권고 / 그래프 진행. **어느 결과든 근거를 축별 표로 보여준다** — 적합 판정이어도 표는 생략하지 않는다. 부적합이면(그래프 진행이 아니면) 더 가벼운 방법을 구체적으로 안내하고 **여기서 끝낸다**(설치하지 않는다 — 이것은 오류가 아니라 정상 종료다). 경계면 `AskUserQuestion`으로 선택을 받는다.
+
+## 1. 설계 제시 — `references/principles.md`
+대상 폴더를 탐색한 뒤 아래를 표로 제시한다:
+- 노드 표: 이름 · 입력(격리 범위) · 출력 schema · 모델 · 격리 이유
+- 에지: 코드 분기 목록 · `fail_class` 목록과 각 경로 · 배리어가 있다면 왜 필요한지
+- 데이터 결정 팬아웃 지점: 무엇이 노드 수를 정하는지, 판단 불필요 건은 어떻게 코드가 통과시키는지
+- 상태: run-state 필드 · 사람 게이트 목록(그래프 밖) · 기계 체크 목록(bash)
+- 규모 추정(에이전트 수). 15개를 넘으면 Workflow를 나눈다.
+설계 제시는 간결하게 — 표와 한 줄 설명. 장황한 서술 금지.
+
+## 2. 승인 게이트
+`AskUserQuestion`으로 승인을 받는다. 수정 요청이면 1로 돌아간다. **승인 전에 파일을 만들지 않는다.**
+
+## 3. 설치·작성 — `references/tool-rules.md`, `references/state-contract.md`
+1. `python3 <이 스킬 폴더>/scripts/scaffold.py --target <폴더> --task <이름> [--config graph-run.config.json]` — 각 줄이 `created <상대경로>` 또는 `skipped <상대경로>`로 출력된다. 이 줄들을 사용자에게 그대로 보여준다. 기존 파일은 덮어쓰지 않는다(멱등). task 이름이 잘못됐거나 `--config` 파일이 없거나 JSON이 아니면 종료코드 2와 `error: ...`를 stderr에 낸다 — 이 경우 사용자에게 원인을 보여주고 고쳐서 재시도한다.
+2. `.claude/workflows/<이름>.js`의 본문을 설계대로 채운다. 블록(`verdictSchema`·`routeByFailClass`·`withRetry`·`dedupBy`·`fanoutByData`·`reportDropped`)은 템플릿에 이미 복사돼 있다. `import` 금지.
+3. 채점표가 필요하면 `templates/checklist.md`를 `tasks/<이름>/checklist.md`로 복사해 채운다.
+4. `bash <이 스킬 폴더>/scripts/check_script.sh .claude/workflows/<이름>.js` — 통과 전 실행 금지. Workflow 방언(최상위 `await`·`return`)은 정상 처리한다. 구문 오류, `export const meta = {` 누락, `meta`가 순수 리터럴이 아닌 경우(템플릿 보간·함수 호출 포함) 실패한다 — 실패하면 3.2로 돌아가 고친다.
+5. run-state `phase`를 `scaffolded`로, 승인 게이트를 `gates`에 기록.
+
+## 4. 실행
+`Workflow({ scriptPath: '.claude/workflows/<이름>.js', args: {...} })`. 반환 **즉시** `runs[]`에 runId·transcriptDir·summary를 기록하고 `journal.jsonl`·`agent-*.jsonl`을 `tasks/<이름>/state/run-records/<runId>/`로 복사한다. `phase`를 `done` 또는 `blocked`로.
+중단·오류 시 재개: `references/state-contract.md`의 재개 절차(`resumeFromRunId`).
+
+## 5. 보고
+간결하게: 결과 요약 · **코드로 처리한 조정 목록**(재시도·분기·dedup·누락 보고) · 사람 보고로 빠진 `fail_class` 건 · 재개 방법 한 줄.
+
+## 예제
+`examples/*/README.md`를 나열해 참고본으로 제시한다(고정 목록 없음 — 폴더 추가가 곧 등록).
+
+## 하지 말 것
+- 적합성 판정 없이 설치 · 승인 없이 파일 생성 · 드라이 체크 없이 실행
+- classify/router 에이전트 노드 · 메이커 로그를 검수에 전달 · 무조건 재시도
+- 템플릿에 도메인 노드 목록 하드코딩
