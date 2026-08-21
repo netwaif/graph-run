@@ -54,10 +54,10 @@ def main(argv=None) -> int:
     ap.add_argument("--task", required=True, help="task 이름(워크플로우 이름과 동일)")
     ap.add_argument("--config", help="graph-run.config.json 경로(경로 키 덮어쓰기)")
     a = ap.parse_args(argv)
-    config = json.loads(Path(a.config).read_text(encoding="utf-8")) if a.config else {}
     try:
+        config = json.loads(Path(a.config).read_text(encoding="utf-8")) if a.config else {}
         acts = scaffold(Path(a.target), a.task, config)
-    except ValueError as e:
+    except (ValueError, OSError, json.JSONDecodeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     for action, rel in acts:

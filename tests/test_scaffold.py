@@ -55,5 +55,21 @@ class TestScaffold(unittest.TestCase):
         with self.assertRaises(ValueError):
             scaffold(self.tmp, "../evil", dict(DEFAULTS))
 
+    def test_cli_bad_config_file(self):
+        missing = self.tmp / "does-not-exist.json"
+        r = subprocess.run([sys.executable, str(SCRIPT), "--target", str(self.tmp), "--task", "c",
+                            "--config", str(missing)],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("error:", r.stderr)
+
+        bad = self.tmp / "bad.json"
+        bad.write_text("{not valid json")
+        r = subprocess.run([sys.executable, str(SCRIPT), "--target", str(self.tmp), "--task", "c",
+                            "--config", str(bad)],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("error:", r.stderr)
+
 if __name__ == "__main__":
     unittest.main()
