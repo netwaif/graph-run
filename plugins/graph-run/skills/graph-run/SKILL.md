@@ -18,7 +18,7 @@ description: Use when the user wants to run a task as a graph (isolated-context 
 - 에지: 코드 분기 목록 · `fail_class` 목록과 각 경로 · 배리어가 있다면 왜 필요한지
 - 데이터 결정 팬아웃 지점: 무엇이 노드 수를 정하는지, 판단 불필요 건은 어떻게 코드가 통과시키는지
 - 상태: run-state 필드 · 사람 게이트 목록(그래프 밖) · 기계 체크 목록(bash)
-- 규모 추정(에이전트 수). 15개를 넘으면 Workflow를 나눈다.
+- 규모 추정(에이전트 수). 15개 이상이면 Workflow를 나눈다.
 설계 제시는 간결하게 — 표와 한 줄 설명. 장황한 서술 금지.
 
 ## 2. 승인 게이트
@@ -31,15 +31,18 @@ description: Use when the user wants to run a task as a graph (isolated-context 
 4. `bash <이 스킬 폴더>/scripts/check_script.sh .claude/workflows/<이름>.js` — 통과 전 실행 금지. Workflow 방언(최상위 `await`·`return`)은 정상 처리한다. 구문 오류, `export const meta = {` 누락, `meta`가 순수 리터럴이 아닌 경우(템플릿 보간·함수 호출 포함) 실패한다 — 실패하면 3.2로 돌아가 고친다.
 5. run-state `phase`를 `scaffolded`로, 승인 게이트를 `gates`에 기록.
 
+> 참고: 위 경로(`.claude/workflows/<이름>.js`, `tasks/<이름>/state/...`)는 기본값이다. `--config`를 썼다면 3.1에서 지정한 실제 경로를 따른다(4단계도 동일).
+
 ## 4. 실행
-`Workflow({ scriptPath: '.claude/workflows/<이름>.js', args: {...} })`. 반환 **즉시** `runs[]`에 runId·transcriptDir·summary를 기록하고 `journal.jsonl`·`agent-*.jsonl`을 `tasks/<이름>/state/run-records/<runId>/`로 복사한다. `phase`를 `done` 또는 `blocked`로.
+호출 전 run-state `phase`를 `running`으로 기록한다. `Workflow({ scriptPath: '.claude/workflows/<이름>.js', args: {...} })`. 반환 **즉시** `runs[]`에 runId·transcriptDir·summary를 기록하고 `journal.jsonl`·`agent-*.jsonl`을 `tasks/<이름>/state/run-records/<runId>/`로 복사한다. `phase`를 `done` 또는 `blocked`로.
+반환이 null이거나 일부만 왔으면 `journal.jsonl`(정본)에서 상태를 보고하고 재개 줄을 함께 제시한다.
 중단·오류 시 재개: `references/state-contract.md`의 재개 절차(`resumeFromRunId`).
 
 ## 5. 보고
 간결하게: 결과 요약 · **코드로 처리한 조정 목록**(재시도·분기·dedup·누락 보고) · 사람 보고로 빠진 `fail_class` 건 · 재개 방법 한 줄.
 
 ## 예제
-`examples/*/README.md`를 나열해 참고본으로 제시한다(고정 목록 없음 — 폴더 추가가 곧 등록).
+`<이 스킬 폴더>/../../examples/*/README.md`(플러그인 루트의 `examples/`)를 나열해 참고본으로 제시한다(고정 목록 없음 — 폴더 추가가 곧 등록).
 
 ## 하지 말 것
 - 적합성 판정 없이 설치 · 승인 없이 파일 생성 · 드라이 체크 없이 실행
