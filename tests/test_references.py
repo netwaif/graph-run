@@ -13,6 +13,13 @@ class TestRefs(unittest.TestCase):
         for o in ("일반 세션", "루프", "서브에이전트", "그래프 진행"):
             self.assertIn(o, md)
         self.assertNotRegex(md, r"점수|임계|threshold|정규식")
+        self.assertNotRegex(md, r"둘 이상|세 개 이상|\d+개 이상")
+
+    def test_principles_forbids_hard_rules(self):
+        md = (REF / "principles.md").read_text()
+        section = md.split("## 금지", 1)[1]
+        for k in ("무조건 재시도", "모델", "배리어"):
+            self.assertIn(k, section)
 
     def test_state_contract_min_fields(self):
         md = (REF / "state-contract.md").read_text()
