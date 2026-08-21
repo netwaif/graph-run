@@ -11,14 +11,14 @@ Claude Code 마켓플레이스 플러그인 `graph-run` 제작. `/graph-run:grap
 ## 현재 상태
 <!-- 덮어쓰기. 항상 짧게 — 지금 어디까지 왔는지 스냅샷만 -->
 
-2026-08-21: Task 1~7.1(README까지) + 최종 전체 브랜치 리뷰·수정 웨이브 완료. HEAD `6dcaa8e`(master, 스펙 커밋 이후 16커밋), `tests/run.sh` = ALL TESTS PASS, 작업 트리 깨끗, **GitHub 미푸시**. 로컬 설치·스모크 2건은 사용자 손 대기. SDD 렛저: `.superpowers/sdd/2026-08-21-graph-run-plugin/progress.md`(git-ignored).
+2026-08-21: Task 1~7.1(README까지) + 최종 전체 브랜치 리뷰·수정 웨이브 완료. HEAD `6dcaa8e`(master, 스펙 커밋 이후 16커밋), `tests/run.sh` = ALL TESTS PASS, 작업 트리 깨끗. **GitHub 공개·v0.1.0 릴리즈 완료**(https://github.com/netwaif/graph-run). 로컬 설치·스모크 2건은 사용자 손 대기. SDD 렛저: `.superpowers/sdd/2026-08-21-graph-run-plugin/progress.md`(git-ignored).
 
 ## 다음 단계
 <!-- 덮어쓰기. 첫 항목 = 다음 세션이 바로 집어들 일 -->
 
 1. 사용자 로컬 설치·스모크 2건 결과 받기 — `/plugin marketplace add ~/ai-folder/dev/graph-run` → `/plugin install graph-run@graph-run` → 새 세션에서 `graph-run:graph-run` 표시 확인 → (a) 임시 폴더에서 `/graph-run:graph-run README 오타 고쳐줘` = 축별 근거 표 + 일반 세션 권고 + 파일 0건 (b) `/graph-run:graph-run 문장 5개를 각각 검수해 문체·사실 오류를 fail_class로 가르고, 문체 오류만 1회 수정 재시도` = 설계→승인→스캐폴드→드라이 체크→Workflow 실행→run-state `runs[0].runId` 기록. 드러난 결함은 **테스트부터 추가**해 수정·커밋.
 2. CHANGELOG.md에 "로컬 설치 확인 2026-08-21" 한 줄 추가.
-3. GitHub push(`netwaif/graph-run`) — 사용자 지시가 있을 때만.
+3. ~~GitHub push~~ 완료(2026-08-21, v0.1.0). 후속: GitHub 소스 설치 검증 `/plugin marketplace add netwaif/graph-run` → 사용자 확인 필요.
 4. 여행 KML 예제 `examples/travel-kml/` — 촬영 후 타워가 넘김(폴더 추가 = 등록, SKILL.md 수정 불필요).
 
 ## 결정 기록
@@ -39,6 +39,7 @@ Claude Code 마켓플레이스 플러그인 `graph-run` 제작. `/graph-run:grap
 - 2026-08-21 [보류6] frontmatter·plugin.json·marketplace.json의 "/graph-run <과제>"는 자연어 트리거 문구로 유지.
 - 2026-08-21 [보류7] meta 순수 리터럴 휴리스틱 한계(식별자 참조 `name: N` 미탐 — 계획 그대로).
 - 2026-08-21 [보류8] CHANGELOG "로컬 설치 확인" 줄은 스모크 후 추가.
+- 2026-08-21 GitHub 공개·v0.1.0 릴리즈 — https://github.com/netwaif/graph-run / https://github.com/netwaif/graph-run/releases/tag/v0.1.0 (사용자가 권한 승인 후 이 세션에서 실행).
 
 ## 파일 흔적
 <!-- 누적. 만든/고친 파일의 경로를 그대로 적는다. "설정 파일 고침" 같은 산문 금지 -->
