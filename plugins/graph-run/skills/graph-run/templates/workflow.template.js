@@ -9,7 +9,7 @@ export const meta = {
 // ── 블록(정본: templates/blocks.js — 수정 시 정본·테스트 먼저) ─────────────
 function verdictSchema(extra = {}) {
   return { type: 'object', required: ['pass', 'fail_class', 'notes'],
-    properties: { pass: { type: 'boolean' }, fail_class: { type: 'string' }, notes: { type: 'string' }, ...extra } }
+    properties: { pass: { type: 'boolean' }, fail_class: { type: 'string', description: '실패 원인 분류. pass면 빈 문자열' }, notes: { type: 'string', description: '근거·지적 사항' }, ...extra } }
 }
 function routeByFailClass(verdict, handlers, fallback) {
   if (verdict && verdict.pass) return { routed: 'pass' }
