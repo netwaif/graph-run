@@ -18,11 +18,12 @@ if ! node --check "$mjscopy" 2>"$errfile"; then
   echo "FAIL: syntax"; cat "$errfile"; exit 1
 fi
 grep -q '^export const meta = {' "$f" || { echo "FAIL: 'export const meta = {' 없음"; exit 1; }
-# meta 블록 = 첫 'export const meta' 줄부터 첫 '^}' 줄까지(한 줄로 끝나는 meta도 지원)
+# meta 블록 = 첫 'export const meta' 줄부터 첫 '^};?[[:space:]]*$' 줄까지
+# (세미콜론 유무와 무관하게 한 줄로 끝나는 meta도 지원)
 meta=$(awk '
-  /^export const meta = \{/ { print; if ($0 ~ /\}[[:space:]]*$/) exit; p=1; next }
+  /^export const meta = \{/ { print; if ($0 ~ /\};?[[:space:]]*$/) exit; p=1; next }
   p { print }
-  p && /^\}/ { exit }
+  p && /^\};?[[:space:]]*$/ { exit }
 ' "$f")
 if echo "$meta" | grep -Eq '\$\{|[A-Za-z_][A-Za-z0-9_]*\(' ; then
   echo "FAIL: meta는 순수 리터럴이어야 합니다(템플릿 보간·함수 호출 금지)"; exit 1

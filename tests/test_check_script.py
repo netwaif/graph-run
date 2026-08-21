@@ -25,6 +25,13 @@ class TestCheck(unittest.TestCase):
             "return { r }\n"
         )
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+    def test_single_line_meta_with_semicolon_ok(self):
+        r = run(
+            "export const meta = { name: 'a', description: 'b', phases: [] };\n"
+            "const r = await Promise.resolve(1)\n"
+            "return { r }\n"
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 if __name__ == "__main__":
     unittest.main()
