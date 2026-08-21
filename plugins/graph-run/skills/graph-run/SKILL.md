@@ -9,6 +9,8 @@ description: Use when the user wants to run a task as a graph (isolated-context 
 
 절차는 6단계이며 순서를 건너뛰지 않는다. 각 단계에서 지정된 참조 파일을 **읽고** 진행한다.
 
+호출 형태: 플러그인 스킬이므로 슬래시 명령은 `/graph-run:graph-run <과제>`다. "그래프로 돌려줘" 같은 자연어 요청으로도 같은 절차를 탄다.
+
 ## 0. 적합성 판정 — `references/fit-criteria.md`
 과제를 축별 질문에 대조해 네 갈래 중 하나로 판정한다: 일반 세션 권고 / 루프 권고 / 서브에이전트 팬아웃 권고 / 그래프 진행. **어느 결과든 근거를 축별 표로 보여준다** — 적합 판정이어도 표는 생략하지 않는다. 부적합이면(그래프 진행이 아니면) 더 가벼운 방법을 구체적으로 안내하고 **여기서 끝낸다**(설치하지 않는다 — 이것은 오류가 아니라 정상 종료다). 경계면 `AskUserQuestion`으로 선택을 받는다.
 
@@ -27,8 +29,8 @@ description: Use when the user wants to run a task as a graph (isolated-context 
 ## 3. 설치·작성 — `references/tool-rules.md`, `references/state-contract.md`
 1. `python3 <이 스킬 폴더>/scripts/scaffold.py --target <폴더> --task <이름> [--config graph-run.config.json]` — 각 줄이 `created <상대경로>` 또는 `skipped <상대경로>`로 출력된다. 이 줄들을 사용자에게 그대로 보여준다. 기존 파일은 덮어쓰지 않는다(멱등). task 이름이 잘못됐거나 `--config` 파일이 없거나 JSON이 아니면 종료코드 2와 `error: ...`를 stderr에 낸다 — 이 경우 사용자에게 원인을 보여주고 고쳐서 재시도한다.
 2. `.claude/workflows/<이름>.js`의 본문을 설계대로 채운다. 블록(`verdictSchema`·`routeByFailClass`·`withRetry`·`dedupBy`·`fanoutByData`·`reportDropped`)은 템플릿에 이미 복사돼 있다. `import` 금지.
-3. 채점표가 필요하면 `templates/checklist.md`를 `tasks/<이름>/checklist.md`로 복사해 채운다.
-4. `bash <이 스킬 폴더>/scripts/check_script.sh .claude/workflows/<이름>.js` — 통과 전 실행 금지. Workflow 방언(최상위 `await`·`return`)은 정상 처리한다. 구문 오류, `export const meta = {` 누락, `meta`가 순수 리터럴이 아닌 경우(템플릿 보간·함수 호출 포함) 실패한다 — 실패하면 3.2로 돌아가 고친다.
+3. 채점표가 필요하면 `templates/checklist.md`를 `tasks/<이름>/checklist.md`로 복사한 뒤 파일 안의 `__TASK__`를 task 이름으로 바꾸고 내용을 채운다.
+4. `bash <이 스킬 폴더>/scripts/check_script.sh .claude/workflows/<이름>.js` — 통과 전 실행 금지. Workflow 방언(최상위 `await`·`return`)은 정상 처리한다. 구문 오류, `export const meta = {` 누락, `meta`에 `name:`/`description:` 누락, `meta`가 순수 리터럴이 아닌 경우(템플릿 보간·함수 호출 포함), 문자열·주석 밖의 금지 호출(`Date.now(`·`Math.random(`·`new Date()`·`require(`)이 있으면 실패한다 — 실패하면 3.2로 돌아가 고친다.
 5. run-state `phase`를 `scaffolded`로, 승인 게이트를 `gates`에 기록.
 
 > 참고: 위 경로(`.claude/workflows/<이름>.js`, `tasks/<이름>/state/...`)는 기본값이다. `--config`를 썼다면 3.1에서 지정한 실제 경로를 따른다(4단계도 동일).
@@ -42,7 +44,7 @@ description: Use when the user wants to run a task as a graph (isolated-context 
 간결하게: 결과 요약 · **코드로 처리한 조정 목록**(재시도·분기·dedup·누락 보고) · 사람 보고로 빠진 `fail_class` 건 · 재개 방법 한 줄.
 
 ## 예제
-`<이 스킬 폴더>/../../examples/*/README.md`(플러그인 루트의 `examples/`)를 나열해 참고본으로 제시한다(고정 목록 없음 — 폴더 추가가 곧 등록).
+`<이 스킬 폴더>/../../examples/*/README.md`(플러그인 루트의 `examples/`)를 나열해 참고본으로 제시한다(고정 목록 없음 — 폴더 추가가 곧 등록). 해당 파일이 없으면 이 절은 생략한다.
 
 ## 하지 말 것
 - 적합성 판정 없이 설치 · 승인 없이 파일 생성 · 드라이 체크 없이 실행
