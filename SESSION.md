@@ -11,7 +11,7 @@ Claude Code 마켓플레이스 플러그인 `graph-run` 제작. `/graph-run:grap
 ## 현재 상태
 <!-- 덮어쓰기. 항상 짧게 — 지금 어디까지 왔는지 스냅샷만 -->
 
-2026-08-21: Task 1~7.1(README까지) + 최종 전체 브랜치 리뷰·수정 웨이브 완료. HEAD `6dcaa8e`(master, 스펙 커밋 이후 16커밋), `tests/run.sh` = ALL TESTS PASS, 작업 트리 깨끗. **GitHub 공개·v0.1.0 릴리즈 완료**(https://github.com/netwaif/graph-run). 로컬 설치·스모크 2건은 사용자 손 대기. SDD 렛저: `.superpowers/sdd/2026-08-21-graph-run-plugin/progress.md`(git-ignored).
+2026-08-21 마감: 코드 완료·GitHub 공개·v0.1.0 릴리즈(https://github.com/netwaif/graph-run). HEAD `91d4772`(master=origin), `tests/run.sh` = ALL TESTS PASS, 트리 깨끗. loadout `session-handoff` 조각 설치됨(CLAUDE.md). **로컬/GitHub 소스 설치·스모크 2건 미실행 — 사용자 손 대기.** SDD 렛저: `.superpowers/sdd/2026-08-21-graph-run-plugin/progress.md`(git-ignored).
 
 ## 다음 단계
 <!-- 덮어쓰기. 첫 항목 = 다음 세션이 바로 집어들 일 -->
@@ -39,6 +39,7 @@ Claude Code 마켓플레이스 플러그인 `graph-run` 제작. `/graph-run:grap
 - 2026-08-21 [보류6] frontmatter·plugin.json·marketplace.json의 "/graph-run <과제>"는 자연어 트리거 문구로 유지.
 - 2026-08-21 [보류7] meta 순수 리터럴 휴리스틱 한계(식별자 참조 `name: N` 미탐 — 계획 그대로).
 - 2026-08-21 [보류8] CHANGELOG "로컬 설치 확인" 줄은 스모크 후 추가.
+- 2026-08-21 loadout `session-handoff` 조각만 담음(CLAUDE.md 신설, 다른 조각 없음) — 이 세션은 타워 지시를 받는 구현 세션.
 - 2026-08-21 GitHub 공개·v0.1.0 릴리즈 — https://github.com/netwaif/graph-run / https://github.com/netwaif/graph-run/releases/tag/v0.1.0 (사용자가 권한 승인 후 이 세션에서 실행).
 
 ## 파일 흔적
@@ -62,3 +63,5 @@ Claude Code 마켓플레이스 플러그인 `graph-run` 제작. `/graph-run:grap
 - `tests/run.sh`, `tests/test_meta.py`, `tests/test_scaffold.py`, `tests/test_blocks.mjs`, `tests/test_check_script.py`, `tests/test_template.py`, `tests/test_references.py`, `tests/test_skill_md.py`
 - `README.md`, `LICENSE`(MIT 2026 netwaif), `CHANGELOG.md`, `.gitignore`, `package.json`
 - `SESSION.md` 이 파일
+- `CLAUDE.md` loadout session-handoff 마커 블록(세션 시작/마감 절차)
+- `SESSION.template.md` loadout 딸린 템플릿(원본 양식, 수정 금지)
