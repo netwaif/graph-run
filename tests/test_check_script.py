@@ -33,5 +33,58 @@ class TestCheck(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_rejects_date_now(self):
+        r = run(
+            "export const meta = { name: 'a', description: 'b', phases: [] }\n"
+            "const t = Date.now()\n"
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("FAIL: 실행 시 깨지는 호출", r.stdout)
+
+    def test_rejects_math_random(self):
+        r = run(
+            "export const meta = { name: 'a', description: 'b', phases: [] }\n"
+            "const t = Math.random()\n"
+        )
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_rejects_new_date_no_arg(self):
+        r = run(
+            "export const meta = { name: 'a', description: 'b', phases: [] }\n"
+            "const t = new Date()\n"
+        )
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_rejects_require(self):
+        r = run(
+            "export const meta = { name: 'a', description: 'b', phases: [] }\n"
+            "const fs = require('node:fs')\n"
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("FAIL: 실행 시 깨지는 호출", r.stdout)
+
+    def test_allows_forbidden_words_in_strings_and_comments(self):
+        r = run(
+            "export const meta = { name: 'a', description: 'b', phases: [] }\n"
+            "const s = 'Date.now() 는 금지'\n"
+            "// Date.now() 금지 / require() 금지\n"
+            "const u = `Math.random() 금지`\n"
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_meta_description_with_parens_ok(self):
+        r = run("export const meta = { name: 'a', description: 'run step(1)', phases: [] }\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_meta_missing_name_fails(self):
+        r = run("export const meta = {}\n")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("FAIL: meta에 name/description 필요", r.stdout)
+
+    def test_meta_template_interpolation_still_rejected(self):
+        r = run("export const meta = { name: `a${1}`, description: 'b', phases: [] }\n")
+        self.assertNotEqual(r.returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
