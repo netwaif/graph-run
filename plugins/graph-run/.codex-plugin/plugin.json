@@ -1,0 +1,18 @@
+{
+  "name": "graph-run",
+  "version": "0.2.0",
+  "description": "Graph engineering runner for Claude Code Workflow and Codex-native child agents, with deterministic scaffolding and resumable state.",
+  "author": {
+    "name": "netwaif"
+  },
+  "homepage": "https://github.com/netwaif/graph-run",
+  "repository": "https://github.com/netwaif/graph-run",
+  "license": "MIT",
+  "keywords": [
+    "workflow",
+    "graph",
+    "orchestration",
+    "codex"
+  ],
+  "skills": "./skills/"
+}

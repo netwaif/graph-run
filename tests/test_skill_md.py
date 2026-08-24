@@ -21,5 +21,13 @@ class TestSkill(unittest.TestCase):
         md = (SK.parents[1] / "examples/README.md").read_text()
         self.assertIn("README.md", md)
 
+    def test_explicit_host_runtime_selection(self):
+        md = (SK / "SKILL.md").read_text()
+        for text in (
+            "Claude Code", "Codex", "Workflow({", "codex_runner.mjs",
+            "/graph-run:graph-run", "$graph-run", "--resume-from",
+        ):
+            self.assertIn(text, md)
+
 if __name__ == "__main__":
     unittest.main()

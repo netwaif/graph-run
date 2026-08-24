@@ -1,0 +1,642 @@
+#!/usr/bin/env node
+/**
+ * Dependency-free Codex host for graph-run's Workflow JavaScript dialect.
+ *
+ * The workflow is dry-checked before evaluation, then executed inside a vm
+ * context that exposes only args and the five graph-run runtime primitives.
+ * Codex prompts are always passed as child-process arguments, never to a shell.
+ */
+import { spawn } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { homedir } from 'node:os'
+import path from 'node:path'
+import process from 'node:process'
+import vm from 'node:vm'
+import { fileURLToPath } from 'node:url'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const CHECK_SCRIPT = path.join(HERE, 'check_script.sh')
+const SANDBOXES = new Set(['read-only', 'workspace-write', 'danger-full-access'])
+
+class RunnerError extends Error {
+  constructor(code, message, details = undefined) {
+    super(message)
+    this.name = 'RunnerError'
+    this.code = code
+    this.details = details
+  }
+}
+
+function usage() {
+  return [
+    'Usage: codex_runner.mjs --script <file> [--cwd <dir>] [--args <json> | --args-file <file>]',
+    '  --state-dir <dir> --sandbox <read-only|workspace-write|danger-full-access>',
+    '  [--resume-from <runId|runDir>] [--codex-home <dir>] [--codex-bin <path>]',
+  ].join('\n')
+}
+
+function parseCli(argv) {
+  const options = {}
+  const valueFlags = new Set([
+    '--script', '--cwd', '--args', '--args-file', '--state-dir', '--sandbox',
+    '--resume-from', '--codex-home', '--codex-bin',
+  ])
+  for (let index = 0; index < argv.length; index += 1) {
+    const flag = argv[index]
+    if (flag === '--help' || flag === '-h') return { help: true }
+    if (!valueFlags.has(flag)) throw new RunnerError('CLI_USAGE', `Unknown option: ${flag}`)
+    if (index + 1 >= argv.length) throw new RunnerError('CLI_USAGE', `Missing value for ${flag}`)
+    const key = flag.slice(2).replaceAll('-', '_')
+    if (Object.hasOwn(options, key)) throw new RunnerError('CLI_USAGE', `Duplicate option: ${flag}`)
+    options[key] = argv[index + 1]
+    index += 1
+  }
+  if (!options.script) throw new RunnerError('CLI_USAGE', '--script is required')
+  if (!options.state_dir) throw new RunnerError('CLI_USAGE', '--state-dir is required')
+  if (options.args !== undefined && options.args_file !== undefined) {
+    throw new RunnerError('CLI_USAGE', '--args and --args-file are mutually exclusive')
+  }
+  options.cwd ??= process.cwd()
+  options.sandbox ??= 'workspace-write'
+  options.codex_home ??= process.env.CODEX_HOME || path.join(homedir(), '.codex')
+  options.codex_bin ??= process.env.GRAPH_RUN_CODEX_BIN || 'codex'
+  if (!SANDBOXES.has(options.sandbox)) {
+    throw new RunnerError('CLI_USAGE', `Unsupported sandbox: ${options.sandbox}`)
+  }
+  return options
+}
+
+function stableJson(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
+  const keys = Object.keys(value).sort()
+  return `{${keys.map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`
+}
+
+function hashText(value) {
+  return createHash('sha256').update(value).digest('hex')
+}
+
+function writeJson(file, value) {
+  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
+}
+
+function jsonClone(value, errorCode = 'RESULT_NOT_JSON') {
+  try {
+    const encoded = JSON.stringify(value)
+    if (encoded === undefined) throw new Error('value is undefined or not JSON-serializable')
+    return JSON.parse(encoded)
+  } catch (error) {
+    throw new RunnerError(errorCode, `Value is not JSON-serializable: ${error.message}`)
+  }
+}
+
+function now() {
+  return new Date().toISOString()
+}
+
+function makeRunId() {
+  const stamp = now().replaceAll(/[-:.TZ]/g, '')
+  return `gr_${stamp}_${randomUUID().slice(0, 8)}`
+}
+
+function spawnCapture(command, args, options) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      cwd: options.cwd,
+      env: options.env,
+      shell: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    const stdout = []
+    const stderr = []
+    child.stdout.on('data', chunk => stdout.push(chunk))
+    child.stderr.on('data', chunk => stderr.push(chunk))
+    child.on('error', reject)
+    child.on('close', (code, signal) => resolve({
+      code: code ?? 1,
+      signal,
+      stdout: Buffer.concat(stdout).toString('utf8'),
+      stderr: Buffer.concat(stderr).toString('utf8'),
+    }))
+  })
+}
+
+function redactText(text, values) {
+  let redacted = text
+  for (const value of values) {
+    if (value) redacted = redacted.split(value).join('[REDACTED]')
+  }
+  return redacted
+}
+
+function schemaProblems(value, schema, location = '$') {
+  if (!schema || typeof schema !== 'object') return [`${location}: schema must be an object`]
+  const problems = []
+  const actualType = Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value
+  if (schema.type) {
+    const allowed = Array.isArray(schema.type) ? schema.type : [schema.type]
+    const matches = allowed.some(type => (
+      type === actualType
+      || (type === 'integer' && typeof value === 'number' && Number.isInteger(value))
+      || (type === 'number' && typeof value === 'number' && Number.isFinite(value))
+    ))
+    if (!matches) problems.push(`${location}: expected ${allowed.join('|')}, got ${actualType}`)
+  }
+  if (schema.enum && !schema.enum.some(candidate => stableJson(candidate) === stableJson(value))) {
+    problems.push(`${location}: value is not in enum`)
+  }
+  if (actualType === 'object') {
+    for (const key of schema.required || []) {
+      if (!Object.hasOwn(value, key)) problems.push(`${location}.${key}: required property missing`)
+    }
+    for (const [key, childSchema] of Object.entries(schema.properties || {})) {
+      if (Object.hasOwn(value, key)) problems.push(...schemaProblems(value[key], childSchema, `${location}.${key}`))
+    }
+  }
+  if (actualType === 'array' && schema.items) {
+    value.forEach((item, index) => problems.push(...schemaProblems(item, schema.items, `${location}[${index}]`)))
+  }
+  return problems
+}
+
+function codexOutputSchema(schema) {
+  const normalized = jsonClone(schema, 'SCHEMA_NOT_JSON')
+  const visit = node => {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return
+    if (node.type === 'object' || node.properties) {
+      if (node.additionalProperties === undefined) node.additionalProperties = false
+      for (const child of Object.values(node.properties || {})) visit(child)
+    }
+    if (node.items) visit(node.items)
+    for (const branch of [...(node.anyOf || []), ...(node.oneOf || []), ...(node.allOf || [])]) visit(branch)
+  }
+  visit(normalized)
+  return normalized
+}
+
+function readArgs(options, cwd) {
+  let raw = '{}'
+  if (options.args_file !== undefined) {
+    const file = path.resolve(cwd, options.args_file)
+    if (!existsSync(file)) throw new RunnerError('ARGS_FILE_MISSING', `Args file does not exist: ${file}`)
+    raw = readFileSync(file, 'utf8')
+  } else if (options.args !== undefined) {
+    raw = options.args
+  }
+  try {
+    const parsed = JSON.parse(raw)
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('top-level args must be a JSON object')
+    }
+    return parsed
+  } catch (error) {
+    throw new RunnerError('ARGS_INVALID', `Invalid JSON args: ${error.message}`)
+  }
+}
+
+function resolveResumeDir(resumeFrom, stateDir, cwd) {
+  if (!resumeFrom) return null
+  const byRunId = path.join(stateDir, 'runs', resumeFrom)
+  const byPath = path.resolve(cwd, resumeFrom)
+  const candidate = existsSync(byRunId) ? byRunId : byPath
+  if (!existsSync(candidate) || !statSync(candidate).isDirectory()) {
+    throw new RunnerError('RESUME_RUN_MISSING', `Resume run does not exist: ${resumeFrom}`)
+  }
+  return candidate
+}
+
+function loadResumeRecords(resumeDir) {
+  const records = new Map()
+  if (!resumeDir) return records
+  const nodesDir = path.join(resumeDir, 'nodes')
+  if (!existsSync(nodesDir)) return records
+  for (const name of readdirSync(nodesDir).sort()) {
+    if (!name.endsWith('.json')) continue
+    const record = JSON.parse(readFileSync(path.join(nodesDir, name), 'utf8'))
+    if (!['success', 'cache_hit'].includes(record.status)) continue
+    if (!record.signatureHash || record.value === undefined) continue
+    const candidates = records.get(record.signatureHash) || []
+    candidates.push(record)
+    records.set(record.signatureHash, candidates)
+  }
+  return records
+}
+
+function createRuntime(context) {
+  let nodeCounter = 0
+  let journalSequence = 0
+  let currentPhase = null
+  const cache = { hits: 0, misses: 0 }
+
+  function journal(event, data = {}) {
+    journalSequence += 1
+    appendFileSync(context.journalFile, `${JSON.stringify({
+      sequence: journalSequence,
+      at: now(),
+      event,
+      ...jsonClone(data, 'JOURNAL_NOT_JSON'),
+    })}\n`)
+  }
+
+  function writeNode(record) {
+    writeJson(path.join(context.nodesDir, `${record.nodeId}.json`), record)
+  }
+
+  async function agent(prompt, options = {}) {
+    if (typeof prompt !== 'string') throw new RunnerError('AGENT_PROMPT_INVALID', 'agent prompt must be a string')
+    if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+      throw new RunnerError('AGENT_OPTIONS_INVALID', 'agent options must be an object')
+    }
+    nodeCounter += 1
+    const nodeId = `node-${String(nodeCounter).padStart(4, '0')}`
+    const nodePhase = options.phase ?? currentPhase
+    const schema = options.schema === undefined ? null : jsonClone(options.schema, 'SCHEMA_NOT_JSON')
+    const promptHash = hashText(prompt)
+    const schemaHash = schema === null ? null : hashText(stableJson(schema))
+    const signature = {
+      version: 1,
+      promptHash,
+      schemaHash,
+      cwdHash: context.cwdHash,
+      sandboxHash: context.sandboxHash,
+      inputHash: context.argsHash,
+      scriptHash: context.scriptHash,
+    }
+    const signatureHash = hashText(stableJson(signature))
+    const prior = (context.resumeRecords.get(signatureHash) || []).find(
+      record => stableJson(record.signature) === stableJson(signature),
+    )
+
+    journal('node_start', { nodeId, phase: nodePhase, signature })
+    if (prior) {
+      cache.hits += 1
+      const record = {
+        nodeId,
+        phase: nodePhase,
+        status: 'cache_hit',
+        signature,
+        signatureHash,
+        sourceRunId: context.resumeRunId,
+        sourceNodeId: prior.nodeId,
+        value: prior.value,
+        completedAt: now(),
+      }
+      writeNode(record)
+      appendFileSync(context.cacheFile, `${JSON.stringify({
+        nodeId,
+        status: 'hit',
+        signature,
+        signatureHash,
+        sourceRunId: context.resumeRunId,
+        sourceNodeId: prior.nodeId,
+      })}\n`)
+      journal('node_cache_hit', { nodeId, sourceRunId: context.resumeRunId, sourceNodeId: prior.nodeId })
+      return jsonClone(prior.value)
+    }
+
+    cache.misses += 1
+    const failNode = (code, message, details = undefined) => {
+      const errorRecord = {
+        code,
+        message,
+        ...(details === undefined ? {} : { details: jsonClone(details) }),
+      }
+      writeNode({
+        nodeId,
+        phase: nodePhase,
+        status: 'failed',
+        signature,
+        signatureHash,
+        error: errorRecord,
+        completedAt: now(),
+      })
+      appendFileSync(context.cacheFile, `${JSON.stringify({
+        nodeId,
+        status: 'miss_failed',
+        signature,
+        signatureHash,
+        errorCode: code,
+      })}\n`)
+      journal('node_failed', { nodeId, code })
+      return new RunnerError(code, message, details)
+    }
+    const nodeTranscriptDir = path.join(context.transcriptDir, nodeId)
+    mkdirSync(nodeTranscriptDir, { recursive: true })
+    const lastMessageFile = path.join(nodeTranscriptDir, 'last-message.txt')
+    const schemaFile = schema === null ? null : path.join(nodeTranscriptDir, 'output-schema.json')
+    if (schemaFile) writeJson(schemaFile, codexOutputSchema(schema))
+
+    const childArgs = [
+      'exec',
+      '--ephemeral',
+      '--sandbox', context.sandbox,
+      '-C', context.cwd,
+    ]
+    if (schemaFile) childArgs.push('--output-schema', schemaFile)
+    childArgs.push('--output-last-message', lastMessageFile, prompt)
+    const redactedArgs = childArgs.slice(0, -1).concat(`<prompt sha256:${promptHash}>`)
+    const commandMetadata = {
+      executable: path.basename(context.codexBin),
+      argv: redactedArgs,
+      cwd: context.cwd,
+      environment: { CODEX_HOME: context.codexHome },
+      nodeId,
+      phase: nodePhase,
+    }
+    writeJson(path.join(nodeTranscriptDir, 'command.json'), commandMetadata)
+
+    let child
+    try {
+      child = await spawnCapture(context.codexBin, childArgs, {
+        cwd: context.cwd,
+        env: { ...process.env, CODEX_HOME: context.codexHome },
+      })
+    } catch (error) {
+      throw failNode('CODEX_CLI_SPAWN_FAILED', `Could not spawn Codex CLI: ${error.message}`)
+    }
+    writeFileSync(path.join(nodeTranscriptDir, 'stdout.txt'), child.stdout, 'utf8')
+    writeFileSync(path.join(nodeTranscriptDir, 'stderr.txt'), child.stderr, 'utf8')
+    if (child.code !== 0) {
+      const details = {
+        nodeId,
+        exitCode: child.code,
+        signal: child.signal,
+        stderr: redactText(child.stderr, [prompt]),
+      }
+      throw failNode('CODEX_CHILD_FAILED', `Codex child exited with status ${child.code}`, details)
+    }
+    if (!existsSync(lastMessageFile)) {
+      throw failNode('CODEX_LAST_MESSAGE_MISSING', 'Codex child did not write --output-last-message', { nodeId })
+    }
+
+    const raw = readFileSync(lastMessageFile, 'utf8')
+    let value = raw
+    if (schema !== null) {
+      try {
+        value = JSON.parse(raw)
+      } catch (error) {
+        throw failNode('STRUCTURED_OUTPUT_INVALID', `Structured output is not valid JSON: ${error.message}`, { nodeId })
+      }
+      const problems = schemaProblems(value, schema)
+      if (problems.length) {
+        throw failNode('STRUCTURED_OUTPUT_SCHEMA_MISMATCH', 'Structured output does not match schema', {
+          nodeId,
+          problems,
+        })
+      }
+    }
+    value = jsonClone(value)
+    const record = {
+      nodeId,
+      phase: nodePhase,
+      status: 'success',
+      signature,
+      signatureHash,
+      value,
+      commandMetadata: path.relative(context.runDir, path.join(nodeTranscriptDir, 'command.json')),
+      completedAt: now(),
+    }
+    writeNode(record)
+    appendFileSync(context.cacheFile, `${JSON.stringify({
+      nodeId,
+      status: 'miss',
+      signature,
+      signatureHash,
+    })}\n`)
+    journal('node_end', { nodeId, status: 'success' })
+    return value
+  }
+
+  async function parallel(thunks) {
+    if (!Array.isArray(thunks) || thunks.some(thunk => typeof thunk !== 'function')) {
+      throw new RunnerError('PARALLEL_INPUT_INVALID', 'parallel expects an array of thunks')
+    }
+    return Promise.all(thunks.map(async (thunk, slot) => {
+      try {
+        return await thunk()
+      } catch (error) {
+        journal('parallel_slot_failed', {
+          slot,
+          code: error.code || 'THUNK_FAILED',
+          message: error.message,
+        })
+        return null
+      }
+    }))
+  }
+
+  async function pipeline(thunks) {
+    if (!Array.isArray(thunks) || thunks.some(thunk => typeof thunk !== 'function')) {
+      throw new RunnerError('PIPELINE_INPUT_INVALID', 'pipeline expects an array of thunks')
+    }
+    const values = []
+    let previous
+    for (let index = 0; index < thunks.length; index += 1) {
+      previous = await thunks[index](previous, index)
+      values.push(previous)
+    }
+    return values
+  }
+
+  function phase(name) {
+    if (typeof name !== 'string' || !name) throw new RunnerError('PHASE_INVALID', 'phase expects a non-empty string')
+    currentPhase = name
+    journal('phase', { phase: name })
+    return name
+  }
+
+  function log(...values) {
+    journal('log', { values })
+  }
+
+  return { agent, parallel, pipeline, phase, log, journal, cache }
+}
+
+async function execute(options) {
+  const nodeMajor = Number(process.versions.node.split('.')[0])
+  if (nodeMajor < 22) throw new RunnerError('NODE_VERSION_UNSUPPORTED', 'codex_runner.mjs requires Node 22 or newer')
+
+  const requestedCwd = path.resolve(options.cwd)
+  if (!existsSync(requestedCwd) || !statSync(requestedCwd).isDirectory()) {
+    throw new RunnerError('CWD_INVALID', `Working directory does not exist: ${requestedCwd}`)
+  }
+  const cwd = realpathSync(requestedCwd)
+  const requestedScript = path.resolve(cwd, options.script)
+  const stateDir = path.resolve(cwd, options.state_dir)
+  const requestedCodexHome = path.resolve(options.codex_home)
+  const codexHome = existsSync(requestedCodexHome) ? realpathSync(requestedCodexHome) : requestedCodexHome
+  const requestedCodexBin = options.codex_bin.includes(path.sep) ? path.resolve(options.codex_bin) : options.codex_bin
+  const codexBin = requestedCodexBin.includes(path.sep) && existsSync(requestedCodexBin)
+    ? realpathSync(requestedCodexBin)
+    : requestedCodexBin
+  const args = readArgs(options, cwd)
+  if (!existsSync(requestedScript) || !statSync(requestedScript).isFile()) {
+    throw new RunnerError('SCRIPT_MISSING', `Workflow script does not exist: ${requestedScript}`)
+  }
+  const scriptFile = realpathSync(requestedScript)
+
+  const source = readFileSync(scriptFile, 'utf8')
+  const scriptHash = hashText(source)
+  const argsHash = hashText(stableJson(args))
+  const runId = makeRunId()
+  const runDir = path.join(stateDir, 'runs', runId)
+  const transcriptDir = path.join(runDir, 'transcripts')
+  const nodesDir = path.join(runDir, 'nodes')
+  mkdirSync(transcriptDir, { recursive: true })
+  mkdirSync(nodesDir, { recursive: true })
+  const journalFile = path.join(runDir, 'journal.jsonl')
+  const cacheFile = path.join(runDir, 'cache.jsonl')
+  writeFileSync(journalFile, '', 'utf8')
+  writeFileSync(cacheFile, '', 'utf8')
+
+  const resumeDir = resolveResumeDir(options.resume_from, stateDir, cwd)
+  const resumeRunId = resumeDir ? path.basename(resumeDir) : null
+  const runMetadata = {
+    runId,
+    status: 'running',
+    script: scriptFile,
+    scriptHash,
+    argsHash,
+    cwd,
+    sandbox: options.sandbox,
+    transcriptDir,
+    resumeFromRunId: resumeRunId,
+    startedAt: now(),
+  }
+  writeJson(path.join(runDir, 'run.json'), runMetadata)
+
+  const context = {
+    runId,
+    runDir,
+    transcriptDir,
+    nodesDir,
+    journalFile,
+    cacheFile,
+    cwd,
+    cwdHash: hashText(cwd),
+    sandbox: options.sandbox,
+    sandboxHash: hashText(options.sandbox),
+    codexHome,
+    codexBin,
+    scriptHash,
+    argsHash,
+    resumeRunId,
+    resumeRecords: loadResumeRecords(resumeDir),
+  }
+  const runtime = createRuntime(context)
+  runtime.journal('run_start', {
+    runId,
+    scriptHash,
+    argsHash,
+    resumeFromRunId: resumeRunId,
+  })
+
+  try {
+    let dryCheck
+    try {
+      dryCheck = await spawnCapture('bash', [CHECK_SCRIPT, scriptFile], {
+        cwd,
+        env: process.env,
+      })
+    } catch (error) {
+      throw new RunnerError('DRY_CHECK_SPAWN_FAILED', `Could not run check_script.sh: ${error.message}`)
+    }
+    if (dryCheck.code !== 0) {
+      throw new RunnerError('DRY_CHECK_FAILED', 'Workflow dry-check failed', {
+        exitCode: dryCheck.code,
+        stdout: dryCheck.stdout,
+        stderr: dryCheck.stderr,
+      })
+    }
+    runtime.journal('dry_check_passed')
+
+    const executableSource = source.replace(/^export const meta = /m, 'const meta = ')
+    const sandboxContext = vm.createContext({
+      args: jsonClone(args, 'ARGS_NOT_JSON'),
+      agent: runtime.agent,
+      parallel: runtime.parallel,
+      pipeline: runtime.pipeline,
+      phase: runtime.phase,
+      log: runtime.log,
+    }, { name: `graph-run:${runId}` })
+    const workflow = new vm.Script(`(async () => {\n${executableSource}\n})()`, {
+      filename: scriptFile,
+      displayErrors: true,
+    })
+    const rawResult = await workflow.runInContext(sandboxContext)
+    const result = jsonClone(rawResult)
+    runtime.journal('run_end', { status: 'success' })
+    const payload = {
+      ok: true,
+      runId,
+      runDir,
+      transcriptDir,
+      result,
+      cache: runtime.cache,
+    }
+    writeJson(path.join(runDir, 'result.json'), payload)
+    writeJson(path.join(runDir, 'run.json'), { ...runMetadata, status: 'success', finishedAt: now() })
+    return payload
+  } catch (error) {
+    const normalized = error instanceof RunnerError
+      ? error
+      : new RunnerError('WORKFLOW_FAILED', error.message)
+    runtime.journal('run_end', { status: 'failed', code: normalized.code })
+    const payload = {
+      ok: false,
+      runId,
+      runDir,
+      transcriptDir,
+      error: {
+        code: normalized.code,
+        message: normalized.message,
+        ...(normalized.details === undefined ? {} : { details: normalized.details }),
+      },
+      cache: runtime.cache,
+    }
+    writeJson(path.join(runDir, 'result.json'), payload)
+    writeJson(path.join(runDir, 'run.json'), {
+      ...runMetadata,
+      status: 'failed',
+      errorCode: normalized.code,
+      finishedAt: now(),
+    })
+    throw Object.assign(normalized, { payload })
+  }
+}
+
+async function main() {
+  try {
+    const options = parseCli(process.argv.slice(2))
+    if (options.help) {
+      process.stdout.write(`${usage()}\n`)
+      return
+    }
+    const payload = await execute(options)
+    process.stdout.write(`${JSON.stringify(payload)}\n`)
+  } catch (error) {
+    const payload = error.payload || {
+      ok: false,
+      runId: null,
+      error: {
+        code: error.code || 'RUNNER_FAILED',
+        message: error.message,
+      },
+    }
+    process.stdout.write(`${JSON.stringify(payload)}\n`)
+    process.exitCode = 1
+  }
+}
+
+await main()

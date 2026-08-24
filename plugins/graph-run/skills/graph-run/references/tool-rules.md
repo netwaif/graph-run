@@ -1,13 +1,29 @@
-# Workflow 도구 고유 규칙 (어기면 실행 전에 깨진다)
+# Workflow 방언과 호스트 런타임 규칙
 
 - `export const meta = { name, description, phases }`는 **순수 리터럴**. 변수·함수 호출·템플릿 보간 금지. `check_script.sh`가 검사.
 - 스크립트 안에서 `Date.now()`·`Math.random()`·무인자 `new Date()`는 throw된다(재개 보호). 타임스탬프는 `args`로 넣거나 반환 뒤 바깥에서 찍는다.
 - `import`/`require` 불가. 블록은 스크립트 본문에 복사(템플릿에 이미 복사돼 있음).
-- `agent()`는 사용자가 스킵하거나 API 오류면 `null`을 반환한다 — `.filter(Boolean)` 필수. `parallel()`의 thunk가 throw하면 그 자리가 `null`.
+- `parallel()`은 thunk를 실제 호출하며 throw한 슬롯을 `null`로 바꾼다 — 결과에는 `.filter(Boolean)`을 적용한다. `pipeline()`은 주어진 순서대로 하나씩 실행한다.
 - `schema` 옵션으로 구조화 출력을 강제한다. 검수 노드는 `verdictSchema()` 기반.
 - 규모: 기본 guideline medium(에이전트 15개 미만). 큰 과제는 Workflow를 단계별로 나눠 호출한다(한 Workflow에 합치지 않는다).
 - `pipeline()`이 기본. `parallel()` 배리어는 전체 결과가 필요할 때만.
 - 반환값·`runId`·`transcriptDir`는 호출 직후 run-state에 기록한다. `journal.jsonl`이 노드별 결과의 정본.
-- 재개는 `Workflow({scriptPath, resumeFromRunId})`. 같은 스크립트+args면 캐시 100% 히트.
 - `phase` 옵션으로 진행 그룹을 명시한다(`pipeline` 안에서 전역 `phase()`는 경합).
 - 누락·절삭은 `log()`로 보고한다.
+
+## Claude Code
+
+- 내장 `Workflow({ scriptPath, args, resumeFromRunId })`를 그대로 사용한다.
+- 사용자가 스킵하거나 API 오류가 난 `agent()`는 `null`일 수 있다.
+- 같은 script+args 재개는 Workflow 도구의 캐시 계약을 따른다.
+
+## Codex
+
+- `scripts/codex_runner.mjs`를 Node 22+로 실행한다. runner는 별도 패키지나 MCP를 요구하지 않는다.
+- `--script`, `--cwd`, `--args` 또는 `--args-file`, `--state-dir`, `--sandbox`를 전달하고 canonical `CODEX_HOME`을 `--codex-home` 또는 환경으로 명시한다.
+- `agent(prompt, {schema, phase})`는 prompt를 shell 문자열로 만들지 않고 `codex exec --ephemeral` argument array로 전달한다. schema가 있으면 `--output-schema`와 `--output-last-message` 파일을 사용한다.
+- 직접 `agent()`의 child nonzero·잘못된 구조화 출력은 run을 실패시킨다. `parallel()` 안에서는 공통 슬롯 규칙에 따라 그 throw가 `null`이 된다.
+- 재개는 `--resume-from <runId>`다. prompt/schema/cwd/sandbox/input과 script hash가 모두 같은 노드만 재사용한다.
+- runner는 전역 max-turn/token budget이나 자동 retry를 추가하지 않는다. 네트워크를 여는 경로는 명시적인 Codex child뿐이다.
+- Node `vm`은 보안 샌드박스가 아니다. 승인 게이트를 통과한 로컬 Workflow만 실행하며,
+  `check_script.sh`를 적대적 JavaScript 격리 수단으로 과장하지 않는다.

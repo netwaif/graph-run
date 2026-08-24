@@ -19,7 +19,29 @@
 - 워크플로우 안 사실(노드별 시도·판정)은 `journal.jsonl`이 정본. run-state에는 **반환된 뒤** 요약만 적는다.
 - Workflow 반환 즉시 `runs[]`에 추가하고, `<transcriptDir>/journal.jsonl`·`agent-*.jsonl`을 `tasks/<task>/state/run-records/<runId>/`로 복사한다.
 
-## 재개 절차
+## Claude Code 재개
+
 1. run-state를 읽는다. `phase`가 `running`/`blocked`면 마지막 `runs[-1].runId`를 취한다.
 2. `Workflow({ scriptPath: '.claude/workflows/<task>.js', resumeFromRunId: '<runId>' })`.
 3. 반환 후 `runs[]`에 새 항목 추가, `phase` 갱신.
+
+## Codex runner 상태
+
+`codex_runner.mjs --state-dir tasks/<task>/state`는 다음 경로를 직접 durable하게 쓴다.
+
+```text
+tasks/<task>/state/runs/<runId>/
+  run.json                 # script/args hash, cwd, sandbox, resume source
+  journal.jsonl            # run/phase/log/node 사건 정본
+  result.json              # machine-readable success/failure와 반환값
+  cache.jsonl              # 노드별 cache hit/miss와 입력 hash
+  nodes/node-*.json        # signature, status, value 또는 error
+  transcripts/node-*/
+    command.json           # prompt를 hash로 치환한 redacted argument metadata
+    output-schema.json     # schema 사용 시
+    last-message.txt
+    stdout.txt
+    stderr.txt
+```
+
+Codex 재개는 같은 `--state-dir`에 `--resume-from <runId>`를 더한다. prior run의 성공 노드 중 prompt/schema/cwd/sandbox/input/script hash가 전부 일치하는 것만 hit다. args나 script 등 어느 입력이든 바뀌면 child를 다시 실행한다. 새 run도 별도 runId와 전체 journal/result/node/cache/transcripts를 가진다.

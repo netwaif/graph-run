@@ -1,6 +1,6 @@
 ---
 name: graph-run
-description: Use when the user wants to run a task as a graph (isolated-context nodes, code-decided edges, externalized state) in Claude Code, or asks whether a task fits graph engineering. Triggers on "/graph-run <과제>", "그래프로 돌려줘", "그래프 엔지니어링으로 해줘", "이 작업 그래프에 맞아?", "워크플로우 그래프 설계해줘", "노드로 쪼개서 실행". Starts with a fit check (recommends a lighter method — plain session / loop / subagent fan-out — when the task does not branch on data), then design → approval gate → scaffold → Workflow run → resumable state.
+description: Use when the user wants to run a task as a graph (isolated-context nodes, code-decided edges, externalized state) in Claude Code or Codex, or asks whether a task fits graph engineering. Triggers on "/graph-run <과제>", "$graph-run", "그래프로 돌려줘", "그래프 엔지니어링으로 해줘", "이 작업 그래프에 맞아?", "워크플로우 그래프 설계해줘", "노드로 쪼개서 실행". Starts with a fit check, then design → approval gate → scaffold → host-native Workflow or Codex runner → resumable state.
 ---
 
 # graph-run — 그래프 엔지니어링 실행기
@@ -9,10 +9,15 @@ description: Use when the user wants to run a task as a graph (isolated-context 
 
 절차는 6단계이며 순서를 건너뛰지 않는다. 각 단계에서 지정된 참조 파일을 **읽고** 진행한다.
 
-호출 형태: 플러그인 스킬이므로 슬래시 명령은 `/graph-run:graph-run <과제>`다. "그래프로 돌려줘" 같은 자연어 요청으로도 같은 절차를 탄다.
+호스트를 먼저 식별하고 실행 경로를 섞지 않는다.
+
+- **Claude Code:** `/graph-run:graph-run <과제>` → 내장 `Workflow(...)` 도구.
+- **Codex:** `$graph-run <과제>` 또는 자연어 호출 → `scripts/codex_runner.mjs`.
+
+두 호스트 모두 "그래프로 돌려줘" 같은 자연어 요청으로 같은 0~5 절차를 탄다. Claude의 내장 `Workflow(...)` 경로는 그대로 유지한다.
 
 ## 0. 적합성 판정 — `references/fit-criteria.md`
-과제를 축별 질문에 대조해 네 갈래 중 하나로 판정한다: 일반 세션 권고 / 루프 권고 / 서브에이전트 팬아웃 권고 / 그래프 진행. **어느 결과든 근거를 축별 표로 보여준다** — 적합 판정이어도 표는 생략하지 않는다. 부적합이면(그래프 진행이 아니면) 더 가벼운 방법을 구체적으로 안내하고 **여기서 끝낸다**(설치하지 않는다 — 이것은 오류가 아니라 정상 종료다). 경계면 `AskUserQuestion`으로 선택을 받는다.
+과제를 축별 질문에 대조해 네 갈래 중 하나로 판정한다: 일반 세션 권고 / 루프 권고 / 서브에이전트 팬아웃 권고 / 그래프 진행. **어느 결과든 근거를 축별 표로 보여준다** — 적합 판정이어도 표는 생략하지 않는다. 부적합이면(그래프 진행이 아니면) 더 가벼운 방법을 구체적으로 안내하고 **여기서 끝낸다**(설치하지 않는다 — 이것은 오류가 아니라 정상 종료다). 경계면 Claude Code는 `AskUserQuestion`, Codex는 사용자 입력 요청으로 선택을 받는다.
 
 ## 1. 설계 제시 — `references/principles.md`
 대상 폴더를 탐색한 뒤 아래를 표로 제시한다:
@@ -24,21 +29,43 @@ description: Use when the user wants to run a task as a graph (isolated-context 
 설계 제시는 간결하게 — 표와 한 줄 설명. 장황한 서술 금지.
 
 ## 2. 승인 게이트
-`AskUserQuestion`으로 승인을 받는다. 수정 요청이면 1로 돌아간다. **승인 전에 파일을 만들지 않는다.**
+Claude Code는 `AskUserQuestion`, Codex는 사용자 입력 요청으로 승인을 받는다. 수정 요청이면 1로 돌아간다. **승인 전에 파일을 만들지 않는다.**
 
 ## 3. 설치·작성 — `references/tool-rules.md`, `references/state-contract.md`
 1. `python3 <이 스킬 폴더>/scripts/scaffold.py --target <폴더> --task <이름> [--config graph-run.config.json]` — 각 줄이 `created <상대경로>` 또는 `skipped <상대경로>`로 출력된다. 이 줄들을 사용자에게 그대로 보여준다. 기존 파일은 덮어쓰지 않는다(멱등). task 이름이 잘못됐거나 `--config` 파일이 없거나 JSON이 아니면 종료코드 2와 `error: ...`를 stderr에 낸다 — 이 경우 사용자에게 원인을 보여주고 고쳐서 재시도한다.
 2. `.claude/workflows/<이름>.js`의 본문을 설계대로 채운다. 블록(`verdictSchema`·`routeByFailClass`·`withRetry`·`dedupBy`·`fanoutByData`·`reportDropped`)은 템플릿에 이미 복사돼 있다. `import` 금지.
 3. 채점표가 필요하면 `templates/checklist.md`를 `tasks/<이름>/checklist.md`로 복사한 뒤 파일 안의 `__TASK__`를 task 이름으로 바꾸고 내용을 채운다.
-4. `bash <이 스킬 폴더>/scripts/check_script.sh .claude/workflows/<이름>.js` — 통과 전 실행 금지. Workflow 방언(최상위 `await`·`return`)은 정상 처리한다. 구문 오류, `export const meta = {` 누락, `meta`에 `name:`/`description:` 누락, `meta`가 순수 리터럴이 아닌 경우(템플릿 보간·함수 호출 포함), 문자열·주석 밖의 금지 호출(`Date.now(`·`Math.random(`·`new Date()`·`require(`)이 있으면 실패한다 — 실패하면 3.2로 돌아가 고친다.
+4. `bash <이 스킬 폴더>/scripts/check_script.sh .claude/workflows/<이름>.js` — 통과 전 실행 금지. Workflow 방언(최상위 `await`·`return`)은 정상 처리한다. 구문 오류, `export const meta = {` 누락, `meta`에 `name:`/`description:` 누락, `meta`가 순수 리터럴이 아닌 경우(템플릿 보간·함수 호출 포함), 문자열·주석 밖의 금지 호출(`Date.now(`·`Math.random(`·`new Date()`·`import(`·`require(`)이 있으면 실패한다 — 실패하면 3.2로 돌아가 고친다.
 5. run-state `phase`를 `scaffolded`로, 승인 게이트를 `gates`에 기록.
 
 > 참고: 위 경로(`.claude/workflows/<이름>.js`, `tasks/<이름>/state/...`)는 기본값이다. `--config`를 썼다면 3.1에서 지정한 실제 경로를 따른다(4단계도 동일).
 
 ## 4. 실행
-호출 전 run-state `phase`를 `running`으로 기록한다. `Workflow({ scriptPath: '.claude/workflows/<이름>.js', args: {...} })`. 반환 **즉시** `runs[]`에 runId·transcriptDir·summary를 기록하고 `journal.jsonl`·`agent-*.jsonl`을 `tasks/<이름>/state/run-records/<runId>/`로 복사한다. `phase`를 `done` 또는 `blocked`로.
-반환이 null이거나 일부만 왔으면 `journal.jsonl`(정본)에서 상태를 보고하고 재개 줄을 함께 제시한다.
-중단·오류 시 재개: `references/state-contract.md`의 재개 절차(`resumeFromRunId`).
+호출 전 run-state `phase`를 `running`으로 기록한 뒤 호스트별 경로 하나만 사용한다.
+
+**Claude Code:** 기존 내장 경로를 유지한다.
+
+```js
+Workflow({ scriptPath: '.claude/workflows/<이름>.js', args: {...} })
+```
+
+반환 즉시 `runs[]`에 runId·transcriptDir·summary를 기록하고 `journal.jsonl`·`agent-*.jsonl`을 `tasks/<이름>/state/run-records/<runId>/`로 복사한다.
+
+**Codex:** Node 22+에서 dependency-free host runner를 호출한다. `CODEX_HOME`은 현재 설치의 canonical 경로를 명시한다. args는 JSON 문자열 또는 파일 중 하나만 쓴다.
+
+```text
+node <이 스킬 폴더>/scripts/codex_runner.mjs \
+  --script .claude/workflows/<이름>.js \
+  --cwd <대상 폴더> \
+  --args-file tasks/<이름>/state/args.json \
+  --state-dir tasks/<이름>/state \
+  --sandbox workspace-write \
+  --codex-home <canonical CODEX_HOME>
+```
+
+runner는 드라이 체크 후 `agent`·`parallel`·`pipeline`·`phase`·`log`를 제공하고, 각 `agent()`를 `codex exec --ephemeral` 자식으로 실행한다. 최종 stdout 한 줄은 machine-readable JSON이다. `runId`·`transcriptDir`·결과를 run-state `runs[]`에 기록하고 `phase`를 `done` 또는 `blocked`로 바꾼다.
+
+반환이 null이거나 일부만 왔으면 각 호스트의 `journal.jsonl`을 정본으로 보고하고 재개 줄을 함께 제시한다. Claude는 `resumeFromRunId`, Codex는 같은 state dir에 `--resume-from <runId>`를 사용한다.
 
 ## 5. 보고
 간결하게: 결과 요약 · **코드로 처리한 조정 목록**(재시도·분기·dedup·누락 보고) · 사람 보고로 빠진 `fail_class` 건 · 재개 방법 한 줄.

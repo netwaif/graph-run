@@ -5,8 +5,8 @@
   "plugins": [
     {
       "name": "graph-run",
-      "description": "\"/graph-run <과제>\"로 적합성 판정 → 노드·에지·상태 설계 제시 → 승인 게이트 → Workflow 스크립트 설치·실행. 결정적 설치기(scaffold.py), 조립 블록(blocks.js), run-state 재개 계약 포함.",
-      "version": "0.1.0",
+      "description": "Claude Code /graph-run 또는 Codex $graph-run으로 적합성 판정 → 설계 → 승인 → host-native 실행. Workflow와 Codex runner, 결정적 scaffold, resumable run-state 포함.",
+      "version": "0.2.0",
       "source": "./plugins/graph-run",
       "author": { "name": "netwaif" }
     }

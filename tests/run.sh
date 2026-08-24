@@ -8,6 +8,16 @@ for t in "$HERE"/test_*.py; do
   [ -f "$t" ] || continue
   echo "-- $(basename "$t")"; python3 "$t" || fail=1
 done
+echo "== Codex-native runner contract =="
+if [ ! -x "$HERE/../plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs" ]; then
+  echo "FAIL: codex_runner.mjs missing or not executable"
+  fail=1
+fi
+node_major="$(node -p 'process.versions.node.split(".")[0]')"
+if [ "$node_major" -lt 22 ]; then
+  echo "FAIL: Codex-native runner requires Node 22+ (found $node_major)"
+  fail=1
+fi
 echo "== node tests =="
 for t in "$HERE"/test_*.mjs; do
   [ -f "$t" ] || continue
