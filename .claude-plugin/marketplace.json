@@ -6,7 +6,7 @@
     {
       "name": "graph-run",
       "description": "Claude Code /graph-run 또는 Codex $graph-run으로 적합성 판정 → 설계 → 승인 → host-native 실행. Workflow와 Codex runner, 결정적 scaffold, resumable run-state 포함.",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "source": "./plugins/graph-run",
       "author": { "name": "netwaif" }
     }

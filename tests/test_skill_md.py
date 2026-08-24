@@ -25,6 +25,7 @@ class TestSkill(unittest.TestCase):
         md = (SK / "SKILL.md").read_text()
         for text in (
             "Claude Code", "Codex", "Workflow({", "codex_runner.mjs",
+            "codex_model_plan.py", "--model-plan", "events.jsonl", "live-status.json",
             "/graph-run:graph-run", "$graph-run", "--resume-from",
         ):
             self.assertIn(text, md)

@@ -34,8 +34,15 @@ class TestRefs(unittest.TestCase):
     def test_host_specific_runtime_contracts_are_documented(self):
         tool_rules = (REF / "tool-rules.md").read_text()
         state_contract = (REF / "state-contract.md").read_text()
-        for text in ("Claude Code", "Codex", "codex_runner.mjs"):
+        for text in (
+            "Claude Code", "Codex", "codex_runner.mjs", "codex_model_plan.py",
+            "--model-plan", "model_requested", "requested_not_verified",
+        ):
             self.assertIn(text, tool_rules)
+        for text in (
+            "Claude Code", "Codex", "codex_runner.mjs", "model-plan.json",
+            "modelPlanHash", "events.jsonl", "live-status.json",
+        ):
             self.assertIn(text, state_contract)
         for text in ("journal.jsonl", "result.json", "cache.jsonl", "transcripts"):
             self.assertIn(text, state_contract)

@@ -22,6 +22,7 @@ description: Use when the user wants to run a task as a graph (isolated-context 
 ## 1. 설계 제시 — `references/principles.md`
 대상 폴더를 탐색한 뒤 아래를 표로 제시한다:
 - 노드 표: 이름 · 입력(격리 범위) · 출력 schema · 모델 · 격리 이유
+- Codex node에는 안전한 `name`·`task`·`role`, router 입력 축, 요청 model/effort를 model-plan으로 고정할지 여부
 - 에지: 코드 분기 목록 · `fail_class` 목록과 각 경로 · 배리어가 있다면 왜 필요한지
 - 데이터 결정 팬아웃 지점: 무엇이 노드 수를 정하는지, 판단 불필요 건은 어떻게 코드가 통과시키는지
 - 상태: run-state 필드 · 사람 게이트 목록(그래프 밖) · 기계 체크 목록(bash)
@@ -34,9 +35,10 @@ Claude Code는 `AskUserQuestion`, Codex는 사용자 입력 요청으로 승인�
 ## 3. 설치·작성 — `references/tool-rules.md`, `references/state-contract.md`
 1. `python3 <이 스킬 폴더>/scripts/scaffold.py --target <폴더> --task <이름> [--config graph-run.config.json]` — 각 줄이 `created <상대경로>` 또는 `skipped <상대경로>`로 출력된다. 이 줄들을 사용자에게 그대로 보여준다. 기존 파일은 덮어쓰지 않는다(멱등). task 이름이 잘못됐거나 `--config` 파일이 없거나 JSON이 아니면 종료코드 2와 `error: ...`를 stderr에 낸다 — 이 경우 사용자에게 원인을 보여주고 고쳐서 재시도한다.
 2. `.claude/workflows/<이름>.js`의 본문을 설계대로 채운다. 블록(`verdictSchema`·`routeByFailClass`·`withRetry`·`dedupBy`·`fanoutByData`·`reportDropped`)은 템플릿에 이미 복사돼 있다. `import` 금지.
-3. 채점표가 필요하면 `templates/checklist.md`를 `tasks/<이름>/checklist.md`로 복사한 뒤 파일 안의 `__TASK__`를 task 이름으로 바꾸고 내용을 채운다.
-4. `bash <이 스킬 폴더>/scripts/check_script.sh .claude/workflows/<이름>.js` — 통과 전 실행 금지. Workflow 방언(최상위 `await`·`return`)은 정상 처리한다. 구문 오류, `export const meta = {` 누락, `meta`에 `name:`/`description:` 누락, `meta`가 순수 리터럴이 아닌 경우(템플릿 보간·함수 호출 포함), 문자열·주석 밖의 금지 호출(`Date.now(`·`Math.random(`·`new Date()`·`import(`·`require(`)이 있으면 실패한다 — 실패하면 3.2로 돌아가 고친다.
-5. run-state `phase`를 `scaffolded`로, 승인 게이트를 `gates`에 기록.
+3. Codex에서 모델 조합을 쓰면 node별 안전 `task` 라벨·`role`·`router_task`·축을 routing spec에 적고 `python3 <이 스킬 폴더>/scripts/codex_model_plan.py --router <cross-vendor router.py> --spec <routing-spec.json> --output tasks/<이름>/state/model-plan.json`을 실행한다. stdout receipt와 plan SHA를 보존한다. router는 실행 전 advisor이며 그래프 안 classify/router agent가 아니다.
+4. 채점표가 필요하면 `templates/checklist.md`를 `tasks/<이름>/checklist.md`로 복사한 뒤 파일 안의 `__TASK__`를 task 이름으로 바꾸고 내용을 채운다.
+5. `bash <이 스킬 폴더>/scripts/check_script.sh .claude/workflows/<이름>.js` — 통과 전 실행 금지. Workflow 방언(최상위 `await`·`return`)은 정상 처리한다. 구문 오류, `export const meta = {` 누락, `meta`에 `name:`/`description:` 누락, `meta`가 순수 리터럴이 아닌 경우(템플릿 보간·함수 호출 포함), 문자열·주석 밖의 금지 호출(`Date.now(`·`Math.random(`·`new Date()`·`import(`·`require(`)이 있으면 실패한다 — 실패하면 3.2로 돌아가 고친다.
+6. run-state `phase`를 `scaffolded`로, 승인 게이트를 `gates`에 기록.
 
 > 참고: 위 경로(`.claude/workflows/<이름>.js`, `tasks/<이름>/state/...`)는 기본값이다. `--config`를 썼다면 3.1에서 지정한 실제 경로를 따른다(4단계도 동일).
 
@@ -60,10 +62,11 @@ node <이 스킬 폴더>/scripts/codex_runner.mjs \
   --args-file tasks/<이름>/state/args.json \
   --state-dir tasks/<이름>/state \
   --sandbox workspace-write \
+  --model-plan tasks/<이름>/state/model-plan.json \
   --codex-home <canonical CODEX_HOME>
 ```
 
-runner는 드라이 체크 후 `agent`·`parallel`·`pipeline`·`phase`·`log`를 제공하고, 각 `agent()`를 `codex exec --ephemeral` 자식으로 실행한다. 최종 stdout 한 줄은 machine-readable JSON이다. `runId`·`transcriptDir`·결과를 run-state `runs[]`에 기록하고 `phase`를 `done` 또는 `blocked`로 바꾼다.
+runner는 드라이 체크 후 `agent`·`parallel`·`pipeline`·`phase`·`log`를 제공하고, 각 `agent()`를 `codex exec --ephemeral --json` 자식으로 실행한다. 사람용 CodexChild Live View는 stderr에 안전 `task`·`role`·model·effort·status·elapsed만 출력한다. 자동화 사건은 append-only `events.jsonl`, 현재 상태는 atomic `live-status.json`, 최종 stdout 한 줄은 machine-readable JSON이다. `runId`·`transcriptDir`·결과를 run-state `runs[]`에 기록하고 `phase`를 `done` 또는 `blocked`로 바꾼다.
 
 반환이 null이거나 일부만 왔으면 각 호스트의 `journal.jsonl`을 정본으로 보고하고 재개 줄을 함께 제시한다. Claude는 `resumeFromRunId`, Codex는 같은 state dir에 `--resume-from <runId>`를 사용한다.
 

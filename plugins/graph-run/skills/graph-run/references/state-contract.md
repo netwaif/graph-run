@@ -31,8 +31,11 @@
 
 ```text
 tasks/<task>/state/runs/<runId>/
-  run.json                 # script/args hash, cwd, sandbox, resume source
+  run.json                 # runnerVersion/runnerHash, script/args hash, cwd, sandbox, resume source
+  model-plan.json          # 검증 후 run에 고정한 model/effort 계획(선택 사용)
   journal.jsonl            # run/phase/log/node 사건 정본
+  events.jsonl             # node_queued/start/activity/end/failed append-only 사건
+  live-status.json         # queued/running/done/failed 현재 상태 atomic snapshot
   result.json              # machine-readable success/failure와 반환값
   cache.jsonl              # 노드별 cache hit/miss와 입력 hash
   nodes/node-*.json        # signature, status, value 또는 error
@@ -44,4 +47,4 @@ tasks/<task>/state/runs/<runId>/
     stderr.txt
 ```
 
-Codex 재개는 같은 `--state-dir`에 `--resume-from <runId>`를 더한다. prior run의 성공 노드 중 prompt/schema/cwd/sandbox/input/script hash가 전부 일치하는 것만 hit다. args나 script 등 어느 입력이든 바뀌면 child를 다시 실행한다. 새 run도 별도 runId와 전체 journal/result/node/cache/transcripts를 가진다.
+`run.json`의 `runnerHash`는 실행한 `codex_runner.mjs` 실제 bytes, `modelPlanHash`는 run-local `model-plan.json` 실제 bytes의 SHA-256이다. Codex 재개는 같은 `--state-dir`에 `--resume-from <runId>`를 더한다. prior run의 성공 노드 중 runner/prompt/schema/cwd/sandbox/input/script hash와 `modelPlanHash`·model·effort가 전부 일치하는 것만 hit다. 어느 코드·입력·route 결정이든 바뀌면 child를 다시 실행한다. 새 run도 별도 runId와 전체 journal/events/live-status/result/node/cache/transcripts를 가진다.

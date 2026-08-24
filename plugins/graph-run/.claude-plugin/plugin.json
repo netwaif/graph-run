@@ -1,6 +1,6 @@
 {
   "name": "graph-run",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "그래프 엔지니어링 실행기. Claude Code Workflow와 Codex-native runner로 적합성 판정 → 설계 → 승인 → 실행·재개. 도메인 무관, 블록 조립형, 결정적 설치기.",
   "author": { "name": "netwaif" }
 }

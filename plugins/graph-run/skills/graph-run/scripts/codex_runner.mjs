@@ -15,7 +15,9 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
@@ -24,9 +26,13 @@ import process from 'node:process'
 import vm from 'node:vm'
 import { fileURLToPath } from 'node:url'
 
-const HERE = path.dirname(fileURLToPath(import.meta.url))
+const RUNNER_FILE = fileURLToPath(import.meta.url)
+const RUNNER_VERSION = '0.3.0'
+const HERE = path.dirname(RUNNER_FILE)
 const CHECK_SCRIPT = path.join(HERE, 'check_script.sh')
 const SANDBOXES = new Set(['read-only', 'workspace-write', 'danger-full-access'])
+const EFFORTS = new Set(['none', 'low', 'medium', 'high'])
+const MODEL_PLAN_SCHEMA = 'codexchild.model-plan.v1'
 
 class RunnerError extends Error {
   constructor(code, message, details = undefined) {
@@ -41,7 +47,8 @@ function usage() {
   return [
     'Usage: codex_runner.mjs --script <file> [--cwd <dir>] [--args <json> | --args-file <file>]',
     '  --state-dir <dir> --sandbox <read-only|workspace-write|danger-full-access>',
-    '  [--resume-from <runId|runDir>] [--codex-home <dir>] [--codex-bin <path>]',
+    '  [--resume-from <runId|runDir>] [--model-plan <file>]',
+    '  [--codex-home <dir>] [--codex-bin <path>]',
   ].join('\n')
 }
 
@@ -49,7 +56,7 @@ function parseCli(argv) {
   const options = {}
   const valueFlags = new Set([
     '--script', '--cwd', '--args', '--args-file', '--state-dir', '--sandbox',
-    '--resume-from', '--codex-home', '--codex-bin',
+    '--resume-from', '--model-plan', '--codex-home', '--codex-bin',
   ])
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index]
@@ -91,6 +98,19 @@ function writeJson(file, value) {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
 }
 
+function writeJsonAtomic(file, value) {
+  const temporary = path.join(
+    path.dirname(file),
+    `.${path.basename(file)}.${process.pid}.${randomUUID()}.tmp`,
+  )
+  try {
+    writeJson(temporary, value)
+    renameSync(temporary, file)
+  } finally {
+    if (existsSync(temporary)) unlinkSync(temporary)
+  }
+}
+
 function jsonClone(value, errorCode = 'RESULT_NOT_JSON') {
   try {
     const encoded = JSON.stringify(value)
@@ -120,15 +140,44 @@ function spawnCapture(command, args, options) {
     })
     const stdout = []
     const stderr = []
-    child.stdout.on('data', chunk => stdout.push(chunk))
+    let stdoutRemainder = ''
+    let callbackError = null
+    const emitStdoutLines = (chunk, flush = false) => {
+      if (!options.onStdoutLine || callbackError) return
+      stdoutRemainder += chunk
+      const lines = stdoutRemainder.split('\n')
+      stdoutRemainder = flush ? '' : lines.pop()
+      if (flush && lines.at(-1) === '') lines.pop()
+      if (flush && stdoutRemainder) lines.push(stdoutRemainder)
+      for (const line of lines) {
+        if (!line) continue
+        try {
+          options.onStdoutLine(line)
+        } catch (error) {
+          callbackError = error
+          break
+        }
+      }
+    }
+    child.stdout.on('data', chunk => {
+      stdout.push(chunk)
+      emitStdoutLines(chunk.toString('utf8'))
+    })
     child.stderr.on('data', chunk => stderr.push(chunk))
     child.on('error', reject)
-    child.on('close', (code, signal) => resolve({
-      code: code ?? 1,
-      signal,
-      stdout: Buffer.concat(stdout).toString('utf8'),
-      stderr: Buffer.concat(stderr).toString('utf8'),
-    }))
+    child.on('close', (code, signal) => {
+      emitStdoutLines('', true)
+      if (callbackError) {
+        reject(callbackError)
+        return
+      }
+      resolve({
+        code: code ?? 1,
+        signal,
+        stdout: Buffer.concat(stdout).toString('utf8'),
+        stderr: Buffer.concat(stderr).toString('utf8'),
+      })
+    })
   })
 }
 
@@ -205,6 +254,99 @@ function readArgs(options, cwd) {
   }
 }
 
+function readModelPlan(options, cwd) {
+  if (options.model_plan === undefined) {
+    return { document: null, serialized: null, hash: null, source: null }
+  }
+  const file = path.resolve(cwd, options.model_plan)
+  if (!existsSync(file) || !statSync(file).isFile()) {
+    throw new RunnerError('MODEL_PLAN_MISSING', `Model plan does not exist: ${file}`)
+  }
+  let document
+  try {
+    document = JSON.parse(readFileSync(file, 'utf8'))
+  } catch (error) {
+    throw new RunnerError('MODEL_PLAN_INVALID', `Invalid model plan JSON: ${error.message}`)
+  }
+  if (document === null || typeof document !== 'object' || Array.isArray(document)) {
+    throw new RunnerError('MODEL_PLAN_INVALID', 'Model plan must be a JSON object')
+  }
+  if (document.schema_version !== MODEL_PLAN_SCHEMA) {
+    throw new RunnerError(
+      'MODEL_PLAN_INVALID',
+      `Unsupported model plan schema_version: ${document.schema_version}`,
+    )
+  }
+  if (document.nodes === null || typeof document.nodes !== 'object' || Array.isArray(document.nodes)) {
+    throw new RunnerError('MODEL_PLAN_INVALID', 'Model plan nodes must be an object')
+  }
+  for (const [name, entry] of Object.entries(document.nodes)) {
+    if (!name || entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new RunnerError('MODEL_PLAN_INVALID', `Invalid model plan node: ${name}`)
+    }
+    if (typeof entry.model !== 'string' || !entry.model) {
+      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} requires model`)
+    }
+    if (!EFFORTS.has(entry.effort)) {
+      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} has unsupported effort`)
+    }
+  }
+  const normalized = jsonClone(document, 'MODEL_PLAN_INVALID')
+  const serialized = `${JSON.stringify(normalized, null, 2)}\n`
+  return {
+    document: normalized,
+    serialized,
+    hash: hashText(serialized),
+    source: realpathSync(file),
+  }
+}
+
+function nodeLabel(value, field) {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string' || !value || value.length > 160 || /[\x00-\x1f\x7f]/.test(value)) {
+    throw new RunnerError(
+      'AGENT_OPTIONS_INVALID',
+      `${field} must be a non-empty single-line string (max 160 chars)`,
+    )
+  }
+  return value
+}
+
+function resolveNodeOptions(options, nodeId, context) {
+  const name = nodeLabel(options.name, 'name')
+  if (context.modelPlan !== null && !name) {
+    throw new RunnerError('MODEL_PLAN_NODE_NAME_REQUIRED', 'agent name is required when --model-plan is used')
+  }
+  const planEntry = context.modelPlan !== null && Object.hasOwn(context.modelPlan.nodes, name)
+    ? context.modelPlan.nodes[name]
+    : null
+  if (context.modelPlan !== null && !planEntry) {
+    throw new RunnerError('MODEL_PLAN_NODE_MISSING', `Model plan has no node named ${name}`)
+  }
+  for (const field of ['task', 'role', 'model', 'effort']) {
+    if (planEntry && options[field] !== undefined && options[field] !== planEntry[field]) {
+      throw new RunnerError('MODEL_PLAN_CONFLICT', `agent ${field} conflicts with model plan node ${name}`)
+    }
+  }
+  const task = nodeLabel(options.task ?? planEntry?.task, 'task')
+  const role = nodeLabel(options.role ?? planEntry?.role, 'role')
+  const model = nodeLabel(options.model ?? planEntry?.model, 'model')
+  const effort = options.effort ?? planEntry?.effort ?? null
+  if (effort !== null && !EFFORTS.has(effort)) {
+    throw new RunnerError('AGENT_OPTIONS_INVALID', `Unsupported effort: ${effort}`)
+  }
+  return {
+    name: name ?? nodeId,
+    task,
+    role,
+    model_requested: model,
+    effort_requested: effort,
+    model_observed: null,
+    effort_observed: null,
+    observation_status: model || effort ? 'requested_not_verified' : 'not_requested',
+  }
+}
+
 function resolveResumeDir(resumeFrom, stateDir, cwd) {
   if (!resumeFrom) return null
   const byRunId = path.join(stateDir, 'runs', resumeFrom)
@@ -236,8 +378,160 @@ function loadResumeRecords(resumeDir) {
 function createRuntime(context) {
   let nodeCounter = 0
   let journalSequence = 0
+  let eventSequence = 0
   let currentPhase = null
+  let liveHeaderShown = false
   const cache = { hits: 0, misses: 0 }
+  const liveStatus = {
+    schema_version: 'codexchild.live-status.v1',
+    run_id: context.runId,
+    status: 'running',
+    started_at: now(),
+    updated_at: now(),
+    nodes: {},
+  }
+
+  function persistLiveStatus() {
+    liveStatus.updated_at = now()
+    writeJsonAtomic(context.liveStatusFile, liveStatus)
+  }
+
+  function emitEvent(event, data = {}) {
+    eventSequence += 1
+    appendFileSync(context.eventsFile, `${JSON.stringify({
+      schema_version: 'codexchild.events.v1',
+      sequence: eventSequence,
+      at: now(),
+      event,
+      run_id: context.runId,
+      ...jsonClone(data, 'EVENT_NOT_JSON'),
+    })}\n`)
+  }
+
+  function nodeEventData(nodeId, nodePhase, nodeOptions) {
+    return {
+      node_id: nodeId,
+      name: nodeOptions.name,
+      task: nodeOptions.task,
+      role: nodeOptions.role,
+      phase: nodePhase,
+      model_requested: nodeOptions.model_requested,
+      effort_requested: nodeOptions.effort_requested,
+      model_observed: nodeOptions.model_observed,
+      effort_observed: nodeOptions.effort_observed,
+      observation_status: nodeOptions.observation_status,
+    }
+  }
+
+  function renderLiveNode(node) {
+    if (!liveHeaderShown) {
+      process.stderr.write(
+        `CodexChild Run ${context.runId}\n`
+        + 'NODE\tTASK\tROLE\tMODEL_REQ\tEFFORT_REQ\tMODEL_OBS\tEFFORT_OBS\tOBS_STATUS\tSTATUS\tELAPSED\n',
+      )
+      liveHeaderShown = true
+    }
+    process.stderr.write([
+      node.node_id,
+      node.task ?? node.name,
+      node.role ?? '-',
+      node.model_requested ?? '-',
+      node.effort_requested ?? '-',
+      node.model_observed ?? '-',
+      node.effort_observed ?? '-',
+      node.observation_status,
+      node.status,
+      `${node.elapsed_ms}ms`,
+    ].join('\t') + '\n')
+  }
+
+  function updateLiveNode(nodeId, nodePhase, nodeOptions, status, startedMs, lastActivity = null) {
+    const node = {
+      ...nodeEventData(nodeId, nodePhase, nodeOptions),
+      status,
+      elapsed_ms: Math.max(0, Date.now() - startedMs),
+      ...(lastActivity === null ? {} : { last_activity: lastActivity }),
+    }
+    liveStatus.nodes[nodeId] = node
+    persistLiveStatus()
+    renderLiveNode(node)
+  }
+
+  function observedString(value) {
+    return typeof value === 'string'
+      && value.length > 0
+      && value.length <= 160
+      && !/[\x00-\x1f\x7f]/.test(value)
+      ? value
+      : null
+  }
+
+  function refreshObservationStatus(nodeOptions) {
+    const requestedAxes = []
+    if (nodeOptions.model_requested) {
+      requestedAxes.push({ requested: nodeOptions.model_requested, observed: nodeOptions.model_observed })
+    }
+    if (nodeOptions.effort_requested) {
+      requestedAxes.push({ requested: nodeOptions.effort_requested, observed: nodeOptions.effort_observed })
+    }
+    if (requestedAxes.length === 0) {
+      nodeOptions.observation_status = 'not_requested'
+    } else if (requestedAxes.some(axis => !axis.observed)) {
+      nodeOptions.observation_status = 'requested_not_verified'
+    } else if (requestedAxes.some(axis => axis.requested !== axis.observed)) {
+      nodeOptions.observation_status = 'observed_mismatch'
+    } else {
+      nodeOptions.observation_status = 'observed'
+    }
+  }
+
+  function handleCodexEventLine(line, nodeId, nodePhase, nodeOptions, startedMs) {
+    let providerEvent
+    try {
+      providerEvent = JSON.parse(line)
+    } catch {
+      return
+    }
+    if (providerEvent === null || typeof providerEvent !== 'object' || Array.isArray(providerEvent)) return
+    const providerEventType = observedString(providerEvent.type)
+    if (!providerEventType) return
+    const itemType = observedString(providerEvent.item?.type)
+    const modelObserved = observedString(
+      providerEvent.model ?? providerEvent.model_id ?? providerEvent.resolved_model ?? providerEvent.item?.model,
+    )
+    const effortObserved = observedString(
+      providerEvent.effort ?? providerEvent.reasoning_effort ?? providerEvent.item?.effort,
+    )
+    if (modelObserved) nodeOptions.model_observed = modelObserved
+    if (effortObserved) nodeOptions.effort_observed = effortObserved
+    refreshObservationStatus(nodeOptions)
+    const usage = {}
+    if (providerEvent.usage && typeof providerEvent.usage === 'object') {
+      for (const [key, value] of Object.entries(providerEvent.usage)) {
+        if (typeof value === 'number' && Number.isFinite(value)) usage[key] = value
+      }
+    }
+    emitEvent('node_activity', {
+      ...nodeEventData(nodeId, nodePhase, nodeOptions),
+      provider_event: providerEventType,
+      ...(itemType === null ? {} : { item_type: itemType }),
+      ...(Object.keys(usage).length ? { usage } : {}),
+      elapsed_ms: Math.max(0, Date.now() - startedMs),
+    })
+    updateLiveNode(nodeId, nodePhase, nodeOptions, 'running', startedMs, providerEventType)
+  }
+
+  function startRun(data = {}) {
+    persistLiveStatus()
+    emitEvent('run_start', data)
+  }
+
+  function finishRun(status, data = {}) {
+    liveStatus.status = status
+    liveStatus.finished_at = now()
+    persistLiveStatus()
+    emitEvent('run_end', { status, ...data })
+  }
 
   function journal(event, data = {}) {
     journalSequence += 1
@@ -261,29 +555,49 @@ function createRuntime(context) {
     nodeCounter += 1
     const nodeId = `node-${String(nodeCounter).padStart(4, '0')}`
     const nodePhase = options.phase ?? currentPhase
+    const nodeOptions = resolveNodeOptions(options, nodeId, context)
+    const startedMs = Date.now()
     const schema = options.schema === undefined ? null : jsonClone(options.schema, 'SCHEMA_NOT_JSON')
     const promptHash = hashText(prompt)
     const schemaHash = schema === null ? null : hashText(stableJson(schema))
     const signature = {
-      version: 1,
+      version: 3,
       promptHash,
       schemaHash,
       cwdHash: context.cwdHash,
       sandboxHash: context.sandboxHash,
       inputHash: context.argsHash,
       scriptHash: context.scriptHash,
+      modelPlanHash: context.modelPlanHash,
+      runnerVersion: context.runnerVersion,
+      runnerHash: context.runnerHash,
+      model: nodeOptions.model_requested,
+      effort: nodeOptions.effort_requested,
     }
     const signatureHash = hashText(stableJson(signature))
     const prior = (context.resumeRecords.get(signatureHash) || []).find(
       record => stableJson(record.signature) === stableJson(signature),
     )
 
+    emitEvent('node_queued', {
+      ...nodeEventData(nodeId, nodePhase, nodeOptions),
+      status: 'queued',
+      elapsed_ms: 0,
+    })
+    updateLiveNode(nodeId, nodePhase, nodeOptions, 'queued', startedMs)
+    emitEvent('node_start', {
+      ...nodeEventData(nodeId, nodePhase, nodeOptions),
+      status: 'running',
+      elapsed_ms: Math.max(0, Date.now() - startedMs),
+    })
+    updateLiveNode(nodeId, nodePhase, nodeOptions, 'running', startedMs)
     journal('node_start', { nodeId, phase: nodePhase, signature })
     if (prior) {
       cache.hits += 1
       const record = {
         nodeId,
         phase: nodePhase,
+        ...nodeOptions,
         status: 'cache_hit',
         signature,
         signatureHash,
@@ -302,6 +616,12 @@ function createRuntime(context) {
         sourceNodeId: prior.nodeId,
       })}\n`)
       journal('node_cache_hit', { nodeId, sourceRunId: context.resumeRunId, sourceNodeId: prior.nodeId })
+      emitEvent('node_end', {
+        ...nodeEventData(nodeId, nodePhase, nodeOptions),
+        status: 'cache_hit',
+        elapsed_ms: Math.max(0, Date.now() - startedMs),
+      })
+      updateLiveNode(nodeId, nodePhase, nodeOptions, 'done', startedMs, 'cache_hit')
       return jsonClone(prior.value)
     }
 
@@ -315,6 +635,7 @@ function createRuntime(context) {
       writeNode({
         nodeId,
         phase: nodePhase,
+        ...nodeOptions,
         status: 'failed',
         signature,
         signatureHash,
@@ -329,6 +650,13 @@ function createRuntime(context) {
         errorCode: code,
       })}\n`)
       journal('node_failed', { nodeId, code })
+      emitEvent('node_failed', {
+        ...nodeEventData(nodeId, nodePhase, nodeOptions),
+        status: 'failed',
+        code,
+        elapsed_ms: Math.max(0, Date.now() - startedMs),
+      })
+      updateLiveNode(nodeId, nodePhase, nodeOptions, 'failed', startedMs, code)
       return new RunnerError(code, message, details)
     }
     const nodeTranscriptDir = path.join(context.transcriptDir, nodeId)
@@ -342,7 +670,12 @@ function createRuntime(context) {
       '--ephemeral',
       '--sandbox', context.sandbox,
       '-C', context.cwd,
+      '--json',
     ]
+    if (nodeOptions.model_requested) childArgs.push('--model', nodeOptions.model_requested)
+    if (nodeOptions.effort_requested) {
+      childArgs.push('-c', `model_reasoning_effort="${nodeOptions.effort_requested}"`)
+    }
     if (schemaFile) childArgs.push('--output-schema', schemaFile)
     childArgs.push('--output-last-message', lastMessageFile, prompt)
     const redactedArgs = childArgs.slice(0, -1).concat(`<prompt sha256:${promptHash}>`)
@@ -353,6 +686,7 @@ function createRuntime(context) {
       environment: { CODEX_HOME: context.codexHome },
       nodeId,
       phase: nodePhase,
+      ...nodeOptions,
     }
     writeJson(path.join(nodeTranscriptDir, 'command.json'), commandMetadata)
 
@@ -361,6 +695,13 @@ function createRuntime(context) {
       child = await spawnCapture(context.codexBin, childArgs, {
         cwd: context.cwd,
         env: { ...process.env, CODEX_HOME: context.codexHome },
+        onStdoutLine: line => handleCodexEventLine(
+          line,
+          nodeId,
+          nodePhase,
+          nodeOptions,
+          startedMs,
+        ),
       })
     } catch (error) {
       throw failNode('CODEX_CLI_SPAWN_FAILED', `Could not spawn Codex CLI: ${error.message}`)
@@ -400,6 +741,7 @@ function createRuntime(context) {
     const record = {
       nodeId,
       phase: nodePhase,
+      ...nodeOptions,
       status: 'success',
       signature,
       signatureHash,
@@ -415,6 +757,12 @@ function createRuntime(context) {
       signatureHash,
     })}\n`)
     journal('node_end', { nodeId, status: 'success' })
+    emitEvent('node_end', {
+      ...nodeEventData(nodeId, nodePhase, nodeOptions),
+      status: 'success',
+      elapsed_ms: Math.max(0, Date.now() - startedMs),
+    })
+    updateLiveNode(nodeId, nodePhase, nodeOptions, 'done', startedMs, 'success')
     return value
   }
 
@@ -460,7 +808,17 @@ function createRuntime(context) {
     journal('log', { values })
   }
 
-  return { agent, parallel, pipeline, phase, log, journal, cache }
+  return {
+    agent,
+    parallel,
+    pipeline,
+    phase,
+    log,
+    journal,
+    cache,
+    startRun,
+    finishRun,
+  }
 }
 
 async function execute(options) {
@@ -481,12 +839,14 @@ async function execute(options) {
     ? realpathSync(requestedCodexBin)
     : requestedCodexBin
   const args = readArgs(options, cwd)
+  const modelPlan = readModelPlan(options, cwd)
   if (!existsSync(requestedScript) || !statSync(requestedScript).isFile()) {
     throw new RunnerError('SCRIPT_MISSING', `Workflow script does not exist: ${requestedScript}`)
   }
   const scriptFile = realpathSync(requestedScript)
 
   const source = readFileSync(scriptFile, 'utf8')
+  const runnerHash = hashText(readFileSync(RUNNER_FILE))
   const scriptHash = hashText(source)
   const argsHash = hashText(stableJson(args))
   const runId = makeRunId()
@@ -497,8 +857,13 @@ async function execute(options) {
   mkdirSync(nodesDir, { recursive: true })
   const journalFile = path.join(runDir, 'journal.jsonl')
   const cacheFile = path.join(runDir, 'cache.jsonl')
+  const eventsFile = path.join(runDir, 'events.jsonl')
+  const liveStatusFile = path.join(runDir, 'live-status.json')
   writeFileSync(journalFile, '', 'utf8')
   writeFileSync(cacheFile, '', 'utf8')
+  writeFileSync(eventsFile, '', 'utf8')
+  const modelPlanFile = modelPlan.document === null ? null : path.join(runDir, 'model-plan.json')
+  if (modelPlanFile) writeFileSync(modelPlanFile, modelPlan.serialized, 'utf8')
 
   const resumeDir = resolveResumeDir(options.resume_from, stateDir, cwd)
   const resumeRunId = resumeDir ? path.basename(resumeDir) : null
@@ -506,12 +871,19 @@ async function execute(options) {
     runId,
     status: 'running',
     script: scriptFile,
+    runnerVersion: RUNNER_VERSION,
+    runnerHash,
     scriptHash,
     argsHash,
     cwd,
     sandbox: options.sandbox,
     transcriptDir,
+    eventsFile,
+    liveStatusFile,
     resumeFromRunId: resumeRunId,
+    modelPlan: modelPlanFile,
+    modelPlanHash: modelPlan.hash,
+    modelPlanSource: modelPlan.source,
     startedAt: now(),
   }
   writeJson(path.join(runDir, 'run.json'), runMetadata)
@@ -523,14 +895,20 @@ async function execute(options) {
     nodesDir,
     journalFile,
     cacheFile,
+    eventsFile,
+    liveStatusFile,
     cwd,
     cwdHash: hashText(cwd),
     sandbox: options.sandbox,
     sandboxHash: hashText(options.sandbox),
     codexHome,
     codexBin,
+    runnerVersion: RUNNER_VERSION,
+    runnerHash,
     scriptHash,
     argsHash,
+    modelPlan: modelPlan.document,
+    modelPlanHash: modelPlan.hash,
     resumeRunId,
     resumeRecords: loadResumeRecords(resumeDir),
   }
@@ -540,6 +918,14 @@ async function execute(options) {
     scriptHash,
     argsHash,
     resumeFromRunId: resumeRunId,
+  })
+  runtime.startRun({
+    runner_version: RUNNER_VERSION,
+    runner_hash: runnerHash,
+    script_hash: scriptHash,
+    args_hash: argsHash,
+    model_plan_hash: modelPlan.hash,
+    resume_from_run_id: resumeRunId,
   })
 
   try {
@@ -577,11 +963,16 @@ async function execute(options) {
     const rawResult = await workflow.runInContext(sandboxContext)
     const result = jsonClone(rawResult)
     runtime.journal('run_end', { status: 'success' })
+    runtime.finishRun('success')
     const payload = {
       ok: true,
       runId,
       runDir,
       transcriptDir,
+      eventsFile,
+      liveStatusFile,
+      runnerVersion: RUNNER_VERSION,
+      runnerHash,
       result,
       cache: runtime.cache,
     }
@@ -593,11 +984,16 @@ async function execute(options) {
       ? error
       : new RunnerError('WORKFLOW_FAILED', error.message)
     runtime.journal('run_end', { status: 'failed', code: normalized.code })
+    runtime.finishRun('failed', { code: normalized.code })
     const payload = {
       ok: false,
       runId,
       runDir,
       transcriptDir,
+      eventsFile,
+      liveStatusFile,
+      runnerVersion: RUNNER_VERSION,
+      runnerHash,
       error: {
         code: normalized.code,
         message: normalized.message,
