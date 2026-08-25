@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs"
-
+COMPILER = ROOT / "plugins/graph-run/skills/graph-run/scripts/codex_model_plan.py"
 
 class RunnerFixture:
     def __init__(self):
@@ -21,6 +21,10 @@ class RunnerFixture:
         self.codex_home = self.root / "canonical codex home"
         self.codex_home.mkdir()
         self.calls_file = self.root / "codex-calls.jsonl"
+        self.router_source = self.root / "router.py"
+        self.router_source.write_text("# deterministic router fixture\n")
+        self.routing_spec = self.root / "routing-spec.json"
+        self.routing_spec.write_text('{"fixture":true}\n')
         fake_dir = self.root / "fake bin"
         fake_dir.mkdir()
         self.codex_bin = fake_dir / "codex"
@@ -52,6 +56,67 @@ class RunnerFixture:
         if not self.calls_file.exists():
             return []
         return [json.loads(line) for line in self.calls_file.read_text().splitlines()]
+
+    def model_plan(self, nodes):
+        routes = {}
+        spec_nodes = {}
+        for name, entry in nodes.items():
+            task = entry.get("task", f"Task for {name}")
+            role = entry.get("role", "worker")
+            model = entry["model"]
+            effort = entry["effort"]
+            router_task = f"Route fixture node {name}"
+            routes[router_task] = {
+                "model": model,
+                "effort": effort,
+            }
+            spec_nodes[name] = {
+                "task": task,
+                "router_task": router_task,
+                "role": role,
+                "axes": {
+                    "verifiable": "yes", "failcost": "mid",
+                    "volume": "low", "depth": "mid",
+                },
+                "axes_ext": {
+                    "handoff_cost": "high", "spec_readiness": "executable",
+                    "decomposability": "single", "context_dependency": "high",
+                    "verifier_available": "yes",
+                },
+                "optimization_goal": "quality",
+            }
+        self.router_source.write_text(textwrap.dedent(f"""\
+            #!/usr/bin/env python3
+            import json
+            import sys
+            routes = json.loads({json.dumps(routes)!r})
+            route = routes[sys.argv[2]]
+            print(json.dumps({{
+                "route": "DIRECT",
+                "model": route["model"],
+                "effort": route["effort"],
+                "model_effort_selectable": True,
+                "router_version": "2.0.0",
+                "decision_source": "heuristic",
+                "evidence_tier": "anecdotal",
+            }}))
+        """))
+        self.router_source.chmod(0o755)
+        self.routing_spec.write_text(json.dumps({
+            "schema_version": "codexchild.routing-spec.v1",
+            "surface": "codex",
+            "nodes": spec_nodes,
+        }, ensure_ascii=False))
+        output = self.root / "compiled-model-plan.json"
+        completed = subprocess.run([
+            "python3", str(COMPILER),
+            "--router", str(self.router_source),
+            "--spec", str(self.routing_spec),
+            "--output", str(output),
+        ], capture_output=True, text=True)
+        if completed.returncode != 0:
+            raise AssertionError(completed.stderr)
+        return json.loads(output.read_text())
 
     def run(
         self,
@@ -171,13 +236,9 @@ class TestCodexRunner(unittest.TestCase):
 
     def test_model_plan_rejects_inherited_object_property_as_node_name(self):
         fx = RunnerFixture()
-        plan = {
-            "schema_version": "codexchild.model-plan.v1",
-            "router": {"name": "cross-vendor-model-effort-router"},
-            "nodes": {
+        plan = fx.model_plan({
                 "worker": {"model": "gpt-5.6-terra", "effort": "medium"}
-            },
-        }
+        })
         completed, payload = fx.run("""
             export const meta = { name: 'prototype', description: 'plan lookup', phases: [] }
             return await agent('must not execute', { name: 'toString' })
@@ -230,21 +291,14 @@ class TestCodexRunner(unittest.TestCase):
         fx = RunnerFixture()
         prompt = "private prompt must stay out of live surfaces"
         child_text = "private child answer must stay out of live surfaces"
-        plan = {
-            "schema_version": "codexchild.model-plan.v1",
-            "router": {
-                "name": "cross-vendor-model-effort-router",
-                "router_version": "2.0.0",
-            },
-            "nodes": {
+        plan = fx.model_plan({
                 "implementation": {
                     "task": "Implement bounded feature",
                     "role": "implementation-producer",
                     "model": "gpt-5.6-terra",
                     "effort": "medium",
                 }
-            },
-        }
+        })
         provider_events = [
             {"type": "thread.started", "thread_id": "thread-test"},
             {"type": "turn.started"},
@@ -314,17 +368,7 @@ class TestCodexRunner(unittest.TestCase):
         """
 
         def plan(model, effort):
-            return {
-                "schema_version": "codexchild.model-plan.v1",
-                "router": {
-                    "name": "cross-vendor-model-effort-router",
-                    "router_version": "2.0.0",
-                    "policy_version": "2.0.0",
-                    "decision_source": "heuristic",
-                    "evidence_tier": "anecdotal",
-                },
-                "nodes": {"worker": {"model": model, "effort": effort}},
-            }
+            return fx.model_plan({"worker": {"model": model, "effort": effort}})
 
         first, first_payload = fx.run(source, model_plan=plan("gpt-5.6-terra", "medium"))
         self.assertEqual(first.returncode, 0, first.stderr)
@@ -356,24 +400,14 @@ class TestCodexRunner(unittest.TestCase):
 
     def test_model_plan_binds_model_effort_and_safe_labels(self):
         fx = RunnerFixture()
-        plan = {
-            "schema_version": "codexchild.model-plan.v1",
-            "router": {
-                "name": "cross-vendor-model-effort-router",
-                "router_version": "2.0.0",
-                "policy_version": "2.0.0",
-                "decision_source": "heuristic",
-                "evidence_tier": "anecdotal",
-            },
-            "nodes": {
+        plan = fx.model_plan({
                 "implementation": {
                     "task": "Implement the bounded feature",
                     "role": "implementation-producer",
                     "model": "gpt-5.6-terra",
                     "effort": "medium",
                 }
-            },
-        }
+        })
         completed, payload = fx.run("""
             export const meta = { name: 'model-plan', description: 'routing', phases: [] }
             return await agent('private prompt body', {
@@ -518,7 +552,7 @@ class TestCodexRunner(unittest.TestCase):
         run_meta = json.loads((run_dir / "run.json").read_text())
         self.assertRegex(run_meta["scriptHash"], r"^[0-9a-f]{64}$")
         self.assertRegex(run_meta["argsHash"], r"^[0-9a-f]{64}$")
-        self.assertEqual(run_meta["runnerVersion"], "0.3.0")
+        self.assertEqual(run_meta["runnerVersion"], "0.3.1")
         self.assertEqual(run_meta["runnerHash"], hashlib.sha256(RUNNER.read_bytes()).hexdigest())
         node = json.loads(next((run_dir / "nodes").glob("node-*.json")).read_text())
         self.assertEqual(node["signature"]["runnerHash"], run_meta["runnerHash"])

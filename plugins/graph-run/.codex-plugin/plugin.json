@@ -1,6 +1,6 @@
 {
   "name": "graph-run",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Graph engineering runner for Claude Code Workflow and Codex-native child agents, with deterministic scaffolding and resumable state.",
   "author": {
     "name": "netwaif"

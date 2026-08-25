@@ -161,9 +161,16 @@ class TestCodexModelPlan(unittest.TestCase):
         self.assertTrue(output.is_file())
         plan = json.loads(output.read_text())
         self.assertEqual(plan["schema_version"], "codexchild.model-plan.v1")
+        self.assertEqual(plan["compiler"]["name"], "graph-run-codex-model-plan")
+        self.assertEqual(plan["compiler"]["version"], "0.3.1")
+        self.assertEqual(
+            plan["compiler"]["sha256"],
+            hashlib.sha256(COMPILER.read_bytes()).hexdigest(),
+        )
         self.assertEqual(plan["router"]["name"], "cross-vendor-model-effort-router")
+        self.assertEqual(plan["router"]["version"], "2.0.0")
         self.assertEqual(plan["router"]["sha256"], hashlib.sha256(router.read_bytes()).hexdigest())
-        self.assertEqual(plan["source_spec_sha256"], hashlib.sha256(spec.read_bytes()).hexdigest())
+        self.assertEqual(plan["source_spec"]["sha256"], hashlib.sha256(spec.read_bytes()).hexdigest())
         self.assertEqual(plan["nodes"]["extract"]["model"], "gpt-5.6-luna")
         self.assertEqual(plan["nodes"]["extract"]["effort"], "low")
         self.assertEqual(plan["nodes"]["implement"]["model"], "gpt-5.6-terra")
@@ -172,6 +179,20 @@ class TestCodexModelPlan(unittest.TestCase):
         self.assertEqual(plan["nodes"]["implement"]["role"], "implementation-producer")
         self.assertNotIn("router_task", plan["nodes"]["implement"])
         self.assertEqual(plan["nodes"]["implement"]["observation_status"], "requested_not_verified")
+        recommendation = plan["nodes"]["implement"]["recommendation"]
+        self.assertEqual(recommendation["task"], plan["nodes"]["implement"]["task"])
+        self.assertEqual(recommendation["role"], plan["nodes"]["implement"]["role"])
+        self.assertEqual(recommendation["model"], plan["nodes"]["implement"]["model"])
+        self.assertEqual(recommendation["effort"], plan["nodes"]["implement"]["effort"])
+        self.assertEqual(
+            plan["nodes"]["implement"]["recommendation_sha256"],
+            hashlib.sha256(json.dumps(
+                recommendation,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")).hexdigest(),
+        )
 
         router_calls = [json.loads(line) for line in calls.read_text().splitlines()]
         self.assertEqual(len(router_calls), 2)

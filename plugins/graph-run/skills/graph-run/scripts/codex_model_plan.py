@@ -14,6 +14,9 @@ from pathlib import Path
 
 ROUTING_SPEC_SCHEMA = "codexchild.routing-spec.v1"
 MODEL_PLAN_SCHEMA = "codexchild.model-plan.v1"
+COMPILER_NAME = "graph-run-codex-model-plan"
+COMPILER_VERSION = "0.3.1"
+ROUTER_NAME = "cross-vendor-model-effort-router"
 LEGACY_AXES = ("verifiable", "failcost", "volume", "depth")
 EXT_AXES = (
     "handoff_cost",
@@ -157,6 +160,27 @@ def recommend(router: Path, surface: str, name: str, node: object) -> dict:
     effort = result.get("effort")
     if not isinstance(model, str) or not model or not isinstance(effort, str) or not effort:
         raise PlanError(f"router omitted model or effort for node {name}")
+    router_version = result.get("router_version")
+    decision_source = result.get("decision_source")
+    evidence_tier = result.get("evidence_tier")
+    for field, value in (
+        ("router_version", router_version),
+        ("decision_source", decision_source),
+        ("evidence_tier", evidence_tier),
+    ):
+        if not isinstance(value, str) or not value:
+            raise PlanError(f"router omitted {field} for node {name}")
+    recommendation = {
+        "task": display_task,
+        "role": role,
+        "model": model,
+        "effort": effort,
+        "route": "DIRECT",
+        "model_effort_selectable": True,
+        "router_version": router_version,
+        "decision_source": decision_source,
+        "evidence_tier": evidence_tier,
+    }
     return {
         "task": display_task,
         "role": role,
@@ -167,10 +191,8 @@ def recommend(router: Path, surface: str, name: str, node: object) -> dict:
         "model_observed": None,
         "effort_observed": None,
         "observation_status": "requested_not_verified",
-        "router_version": result.get("router_version"),
-        "decision_source": result.get("decision_source"),
-        "evidence_tier": result.get("evidence_tier"),
-        "recommendation_sha256": sha256_bytes(canonical_json(result)),
+        "recommendation": recommendation,
+        "recommendation_sha256": sha256_bytes(canonical_json(recommendation)),
     }
 
 
@@ -182,17 +204,30 @@ def compile_plan(router: Path, spec_path: Path) -> dict:
         name: recommend(router, spec["surface"], name, spec["nodes"][name])
         for name in sorted(spec["nodes"])
     }
-    versions = sorted({entry["router_version"] for entry in nodes.values() if entry["router_version"]})
+    versions = {entry["recommendation"]["router_version"] for entry in nodes.values()}
+    if len(versions) != 1:
+        raise PlanError(f"router returned inconsistent versions: {sorted(versions)}")
+    compiler_source = Path(__file__).resolve()
+    router_source = router.resolve()
+    source_spec = spec_path.resolve()
     return {
         "schema_version": MODEL_PLAN_SCHEMA,
-        "router": {
-            "name": "cross-vendor-model-effort-router",
-            "source": str(router.resolve()),
-            "sha256": sha256_bytes(router.read_bytes()),
-            "versions": versions,
+        "compiler": {
+            "name": COMPILER_NAME,
+            "version": COMPILER_VERSION,
+            "source": str(compiler_source),
+            "sha256": sha256_bytes(compiler_source.read_bytes()),
         },
-        "source_spec": str(spec_path.resolve()),
-        "source_spec_sha256": sha256_bytes(raw_spec),
+        "router": {
+            "name": ROUTER_NAME,
+            "version": next(iter(versions)),
+            "source": str(router_source),
+            "sha256": sha256_bytes(router_source.read_bytes()),
+        },
+        "source_spec": {
+            "source": str(source_spec),
+            "sha256": sha256_bytes(raw_spec),
+        },
         "nodes": nodes,
     }
 

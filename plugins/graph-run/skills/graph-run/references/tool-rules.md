@@ -20,14 +20,15 @@
 ## Codex
 
 - `scripts/codex_runner.mjs`를 Node 22+로 실행한다. runner는 별도 패키지나 MCP를 요구하지 않는다.
-- 모델 선택이 필요한 graph는 실행 전에 `scripts/codex_model_plan.py --router <router.py> --spec <routing-spec.json> --output <model-plan.json>`으로 immutable plan을 만든다. `cross-vendor-model-effort-router`는 그래프 밖 advisor이고 classify/router LLM 노드가 아니다. runner는 heuristic을 복제하지 않고 plan만 검증·소비한다.
+- 모델 선택이 필요한 graph는 실행 전에 `scripts/codex_model_plan.py --router <router.py> --spec <routing-spec.json> --output <model-plan.json>`으로 immutable plan을 만든다. plan은 compiler/router/source-spec의 absolute source와 SHA-256, 정확한 identity/version, node별 정규화 recommendation과 `recommendation_sha256`을 담는다. runner는 세 source의 실제 bytes와 canonical recommendation JSON을 독립 재계산하고 declared compiler/router/spec을 bounded replay해 plan semantic equality를 확인한다. 이는 **same-UID 로컬 재현성·무결성 계약**이지 cryptographic signer 주장이나 외부 서명이 아니다. `cross-vendor-model-effort-router`는 그래프 밖 advisor이고 classify/router LLM 노드가 아니다. runner는 heuristic을 복제하지 않고 plan만 검증·소비한다.
 - `--script`, `--cwd`, `--args` 또는 `--args-file`, `--state-dir`, `--sandbox`, 선택적 `--model-plan`을 전달하고 canonical `CODEX_HOME`을 `--codex-home` 또는 환경으로 명시한다.
-- `agent(prompt, {name, task, role, model, effort, schema, phase})`의 `name`·`task`·`role`은 Live View용 안전 라벨이다. raw prompt는 stderr, `events.jsonl`, `live-status.json`, command metadata에 출력하지 않는다. model plan을 쓰면 `name`은 plan key와 일치해야 하고 중복 model/effort override가 충돌하면 fail-closed다.
+- `agent(prompt, {name, task, role, model, effort, schema, phase})`의 label은 Live View용 안전 값이다. raw prompt와 정확히 같은 label은 `AGENT_LABEL_EQUALS_PROMPT`로 거부하고, label이 raw prompt 전체를 포함하면 public/durable label 표면에서 `[REDACTED]`로 치환한다. invalid option error는 caller 값을 echo하지 않는다. 긴 prompt가 짧은 정상 task label을 포함하는 경우에는 label을 보존한다. raw prompt는 stderr, `events.jsonl`, `live-status.json`, command/result metadata에 출력하지 않는다. model plan을 쓰면 `name`은 plan key와 일치해야 하고 중복 model/effort override가 충돌하면 fail-closed다.
 - child는 `codex exec --ephemeral --json` argument array로 실행된다. model/effort는 `--model`과 `-c model_reasoning_effort=...`로 전달하고, schema가 있으면 `--output-schema`와 `--output-last-message` 파일을 사용한다.
 - `model_requested`·`effort_requested`와 `model_observed`·`effort_observed`를 분리하고 Live View에서도 별도 열로 표시한다. 요청 축 하나라도 관측되지 않으면 `requested_not_verified`, 전부 관측됐지만 값이 다르면 `observed_mismatch`, 전부 일치할 때만 `observed`다. unrequested 축의 provider self-report는 요청 축을 검증하지 않으며, 요청값을 관측값으로 복사하지 않는다.
-- 직접 `agent()`의 child nonzero·잘못된 구조화 출력은 run을 실패시킨다. `parallel()` 안에서는 공통 슬롯 규칙에 따라 그 throw가 `null`이 된다.
+- 모든 `agent()` 반환 thenable은 `await` 또는 Promise handling으로 소비해야 한다. runner는 동적 callback에서 추가 발행된 call까지 다음 event-loop turn 기준의 stable quiescence에 도달한 뒤 `agent()` 발행을 latch하고 terminal 상태를 기록한다. 소비되지 않은 호출은 `AGENT_RESULT_UNCONSUMED`, 처리되지 않은 비동기 Promise callback 실패는 `AGENT_CALLBACK_FAILED`, latch 뒤 호출은 node event 전에 `AGENT_CALLS_CLOSED`로 닫는다. 실패 child의 `node_failed`는 terminal failed `run_end`보다 먼저 기록되고 terminal event 뒤에는 node event가 올 수 없다. 직접 awaited child의 nonzero·잘못된 구조화 출력은 run을 실패시킨다. `parallel()`이 소비하고 처리한 슬롯 throw는 기존 의미대로 `null`이며 전역 실패로 승격하지 않는다.
 - 재개는 `--resume-from <runId>`다. prompt/schema/cwd/sandbox/input/script hash뿐 아니라 `modelPlanHash`·model·effort가 모두 같은 노드만 재사용한다.
 - 사람용 Live View는 stderr, 자동화 사건은 append-only `events.jsonl`, 현재 snapshot은 atomic `live-status.json`, 최종 machine result는 stdout 한 줄 JSON으로 분리한다.
+- transcript의 `stdout.txt`·`stderr.txt`·`last-message.txt`에는 provider output이 포함될 수 있다. 이는 문서화된 private run artifact 경계이며, `command.json`은 prompt와 prompt를 통째로 포함한 label/argument를 계속 redaction한다.
 - runner는 전역 max-turn/token budget이나 자동 retry를 추가하지 않는다. 네트워크를 여는 경로는 명시적인 Codex child뿐이다.
 - Node `vm`은 보안 샌드박스가 아니다. 승인 게이트를 통과한 로컬 Workflow만 실행하며,
   `check_script.sh`를 적대적 JavaScript 격리 수단으로 과장하지 않는다.

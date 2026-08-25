@@ -2,6 +2,8 @@
 
 Claude Code와 Codex용 그래프 엔지니어링 실행기. 한 스킬로 **적합성 판정 → 노드·에지·상태 설계 → 승인 → 호스트별 실행·재개**를 제공한다.
 
+현재 plugin release는 **0.3.1**이다.
+
 ## 요구 사항
 Python 3 (`scripts/scaffold.py`) · Node 22 이상 (`check_script.sh`, Codex runner) · Codex 경로는 설치된 `codex` CLI.
 
@@ -75,7 +77,7 @@ node plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs \
 
 ## CodexChild 3티어 model plan
 
-graph-run은 model routing heuristic을 복사하지 않는다. 설치된 `cross-vendor-model-effort-router`를 실행 전에 호출하는 compiler가 immutable plan을 만들고 runner는 그 plan만 검증·소비한다. routing spec의 `task`는 Live View에 표시할 짧은 안전 라벨이고, `router_task`는 advisor에 전달할 분류 설명이다. raw agent prompt를 넣지 않는다.
+graph-run은 model routing heuristic을 복사하지 않는다. 설치된 `cross-vendor-model-effort-router`를 실행 전에 호출하는 compiler가 immutable plan을 만들고 runner는 그 plan만 검증·소비한다. plan은 compiler identity/version/source/SHA, router identity/version/source/SHA, source-spec absolute path/SHA, node별 정규화 recommendation과 `recommendation_sha256`을 포함한다. runner는 선언된 세 파일의 실제 bytes와 recommendation canonical JSON SHA를 다시 계산하고, 선언된 compiler/router/spec으로 plan을 bounded replay해 semantic equality와 task/role/model/effort 일치를 확인한 뒤에만 child를 시작한다. 이는 **same-UID 로컬 재현성·무결성 계약**이며 cryptographic signer나 제3자 서명을 뜻하지 않는다. routing spec의 `task`는 Live View에 표시할 짧은 안전 라벨이고, `router_task`는 advisor에 전달할 분류 설명이다. raw agent prompt를 넣지 않는다.
 
 ```json
 {
@@ -143,6 +145,8 @@ node-0001  기능 구현  implementation-producer  gpt-5.6-terra  medium      - 
 - stdout: 기존 최종 한 줄 JSON.
 - `model_requested`/`effort_requested`는 요청 증거다. provider JSON event가 해당 요청 축의 실제 값을 주는 경우에만 그 축이 검증된다. 하나라도 미관측이면 `requested_not_verified`, 전부 관측됐지만 값이 다르면 `observed_mismatch`, 전부 일치할 때만 `observed`다. Live View는 requested/observed 열을 절대 합치지 않는다.
 - runner source SHA, model plan SHA, model, effort는 resume signature에 들어가므로 code나 route가 바뀌면 cache miss다.
+- label이 raw prompt와 정확히 같으면 `AGENT_LABEL_EQUALS_PROMPT`로 거부한다. label 안에 raw prompt 전체가 포함되면 public/durable 표면에서 `[REDACTED]`로 치환하고, invalid option error도 caller 값을 echo하지 않는다. 긴 prompt 안에 포함된 짧은 정상 task phrase는 그대로 둔다.
+- Codex workflow의 모든 `agent()` 반환 thenable은 `await` 또는 Promise handling으로 소비해야 한다. runner는 동적 callback에서 새로 발행된 call까지 다음 event-loop turn 기준의 stable quiescence에 도달할 때까지 정산한 뒤 `agent()` 발행을 닫는다. 소비되지 않은 호출은 `AGENT_RESULT_UNCONSUMED`, 처리되지 않은 비동기 Promise callback 실패는 `AGENT_CALLBACK_FAILED`, 정산 종료 뒤 호출은 node event를 쓰기 전에 `AGENT_CALLS_CLOSED`로 run을 실패시킨다. terminal `run_end` 뒤에는 node event가 올 수 없다. `parallel()`이 의도적으로 처리한 실패 슬롯은 기존대로 `null`이다.
 
 ## 설정
 대상 폴더에 `graph-run.config.json`을 두고 `--config`로 넘기면 경로를 바꿀 수 있다. 다섯 키만 인식하며, 값은 대상 폴더 안의 상대 경로여야 한다(절대 경로·상위 탈출은 거부). 모르는 키는 stderr에 경고만 내고 진행한다.

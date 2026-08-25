@@ -6,33 +6,38 @@
  * context that exposes only args and the five graph-run runtime primitives.
  * Codex prompts are always passed as child-process arguments, never to a shell.
  */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   appendFileSync,
   existsSync,
+  mkdtempSync,
   mkdirSync,
   readFileSync,
   readdirSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import vm from 'node:vm'
 import { fileURLToPath } from 'node:url'
 
 const RUNNER_FILE = fileURLToPath(import.meta.url)
-const RUNNER_VERSION = '0.3.0'
+const RUNNER_VERSION = '0.3.1'
 const HERE = path.dirname(RUNNER_FILE)
 const CHECK_SCRIPT = path.join(HERE, 'check_script.sh')
 const SANDBOXES = new Set(['read-only', 'workspace-write', 'danger-full-access'])
 const EFFORTS = new Set(['none', 'low', 'medium', 'high'])
 const MODEL_PLAN_SCHEMA = 'codexchild.model-plan.v1'
+const MODEL_PLAN_COMPILER = 'graph-run-codex-model-plan'
+const MODEL_PLAN_ROUTER = 'cross-vendor-model-effort-router'
+const SHA256_PATTERN = /^[0-9a-f]{64}$/
 
 class RunnerError extends Error {
   constructor(code, message, details = undefined) {
@@ -254,6 +259,104 @@ function readArgs(options, cwd) {
   }
 }
 
+function assertExactKeys(value, expected, location) {
+  const actual = Object.keys(value).sort()
+  const wanted = [...expected].sort()
+  if (stableJson(actual) !== stableJson(wanted)) {
+    throw new RunnerError(
+      'MODEL_PLAN_INVALID',
+      `${location} keys must be exactly ${wanted.join(', ')}`,
+    )
+  }
+}
+
+function planObject(value, location, keys) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new RunnerError('MODEL_PLAN_INVALID', `${location} must be an object`)
+  }
+  assertExactKeys(value, keys, location)
+  return value
+}
+
+function planString(value, location, maxLength = 160) {
+  if (
+    typeof value !== 'string'
+    || !value
+    || value.length > maxLength
+    || /[\x00-\x1f\x7f]/.test(value)
+  ) {
+    throw new RunnerError(
+      'MODEL_PLAN_INVALID',
+      `${location} must be a non-empty control-free string of at most ${maxLength} characters`,
+    )
+  }
+  return value
+}
+
+function planSha256(value, location) {
+  if (typeof value !== 'string' || !SHA256_PATTERN.test(value)) {
+    throw new RunnerError('MODEL_PLAN_INVALID', `${location} must be a lowercase 64-hex SHA-256`)
+  }
+  return value
+}
+
+function verifyPlanSource(provenance, location) {
+  if (typeof provenance.source !== 'string' || !path.isAbsolute(provenance.source)) {
+    throw new RunnerError('MODEL_PLAN_INVALID', `${location}.source must be an absolute path`)
+  }
+  if (!existsSync(provenance.source) || !statSync(provenance.source).isFile()) {
+    throw new RunnerError('MODEL_PLAN_INVALID', `${location}.source is not a file: ${provenance.source}`)
+  }
+  const actual = hashText(readFileSync(provenance.source))
+  if (actual !== provenance.sha256) {
+    throw new RunnerError('MODEL_PLAN_INVALID', `${location}.sha256 does not match source bytes`)
+  }
+}
+
+function verifyModelPlanReplay(document, compiler, router, sourceSpec) {
+  const replayDir = mkdtempSync(path.join(tmpdir(), 'graph-run-model-plan-replay-'))
+  const replayFile = path.join(replayDir, 'model-plan.json')
+  try {
+    const replay = spawnSync('python3', [
+      compiler.source,
+      '--router', router.source,
+      '--spec', sourceSpec.source,
+      '--output', replayFile,
+    ], {
+      encoding: 'utf8',
+      env: process.env,
+      shell: false,
+      maxBuffer: 1024 * 1024,
+      timeout: 30_000,
+    })
+    if (replay.error || replay.status !== 0 || !existsSync(replayFile)) {
+      throw new RunnerError(
+        'MODEL_PLAN_INVALID',
+        'Model plan cannot be reproduced from its declared compiler, router, and source spec',
+        {
+          status: replay.status,
+          signal: replay.signal,
+          spawnError: replay.error ? replay.error.code || 'SPAWN_FAILED' : null,
+        },
+      )
+    }
+    let replayed
+    try {
+      replayed = JSON.parse(readFileSync(replayFile, 'utf8'))
+    } catch {
+      throw new RunnerError('MODEL_PLAN_INVALID', 'Replayed model plan is not valid JSON')
+    }
+    if (stableJson(replayed) !== stableJson(document)) {
+      throw new RunnerError(
+        'MODEL_PLAN_INVALID',
+        'Model plan does not match replayed compiler/router output',
+      )
+    }
+  } finally {
+    rmSync(replayDir, { recursive: true, force: true })
+  }
+}
+
 function readModelPlan(options, cwd) {
   if (options.model_plan === undefined) {
     return { document: null, serialized: null, hash: null, source: null }
@@ -277,20 +380,97 @@ function readModelPlan(options, cwd) {
       `Unsupported model plan schema_version: ${document.schema_version}`,
     )
   }
-  if (document.nodes === null || typeof document.nodes !== 'object' || Array.isArray(document.nodes)) {
-    throw new RunnerError('MODEL_PLAN_INVALID', 'Model plan nodes must be an object')
+  assertExactKeys(document, ['schema_version', 'compiler', 'router', 'source_spec', 'nodes'], 'model plan')
+  const compiler = planObject(
+    document.compiler,
+    'model plan compiler',
+    ['name', 'version', 'source', 'sha256'],
+  )
+  planString(compiler.name, 'model plan compiler.name')
+  planString(compiler.version, 'model plan compiler.version')
+  planSha256(compiler.sha256, 'model plan compiler.sha256')
+  if (compiler.name !== MODEL_PLAN_COMPILER || compiler.version !== RUNNER_VERSION) {
+    throw new RunnerError('MODEL_PLAN_INVALID', 'Unknown model plan compiler identity')
+  }
+  verifyPlanSource(compiler, 'model plan compiler')
+
+  const router = planObject(
+    document.router,
+    'model plan router',
+    ['name', 'version', 'source', 'sha256'],
+  )
+  planString(router.name, 'model plan router.name')
+  planString(router.version, 'model plan router.version')
+  planSha256(router.sha256, 'model plan router.sha256')
+  if (router.name !== MODEL_PLAN_ROUTER) {
+    throw new RunnerError('MODEL_PLAN_INVALID', 'Unknown model plan router identity')
+  }
+  verifyPlanSource(router, 'model plan router')
+
+  const sourceSpec = planObject(
+    document.source_spec,
+    'model plan source_spec',
+    ['source', 'sha256'],
+  )
+  planSha256(sourceSpec.sha256, 'model plan source_spec.sha256')
+  verifyPlanSource(sourceSpec, 'model plan source_spec')
+
+  const nodes = planObject(document.nodes, 'model plan nodes', Object.keys(document.nodes || {}))
+  if (Object.keys(nodes).length === 0) {
+    throw new RunnerError('MODEL_PLAN_INVALID', 'Model plan nodes must not be empty')
   }
   for (const [name, entry] of Object.entries(document.nodes)) {
-    if (!name || entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
-      throw new RunnerError('MODEL_PLAN_INVALID', `Invalid model plan node: ${name}`)
-    }
-    if (typeof entry.model !== 'string' || !entry.model) {
-      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} requires model`)
+    planString(name, 'model plan node name')
+    planObject(entry, `model plan node ${name}`, [
+      'task', 'role', 'model', 'effort',
+      'model_requested', 'effort_requested', 'model_observed', 'effort_observed',
+      'observation_status', 'recommendation', 'recommendation_sha256',
+    ])
+    for (const field of ['task', 'role', 'model', 'model_requested']) {
+      planString(entry[field], `model plan node ${name}.${field}`)
     }
     if (!EFFORTS.has(entry.effort)) {
       throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} has unsupported effort`)
     }
+    if (entry.model_requested !== entry.model || entry.effort_requested !== entry.effort) {
+      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} requested route is inconsistent`)
+    }
+    if (
+      entry.model_observed !== null
+      || entry.effort_observed !== null
+      || entry.observation_status !== 'requested_not_verified'
+    ) {
+      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} has invalid observation state`)
+    }
+    const recommendation = planObject(entry.recommendation, `model plan node ${name}.recommendation`, [
+      'task', 'role', 'model', 'effort', 'route', 'model_effort_selectable',
+      'router_version', 'decision_source', 'evidence_tier',
+    ])
+    for (const field of [
+      'task', 'role', 'model', 'router_version', 'decision_source', 'evidence_tier',
+    ]) {
+      planString(recommendation[field], `model plan node ${name}.recommendation.${field}`)
+    }
+    if (!EFFORTS.has(recommendation.effort)) {
+      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} recommendation has unsupported effort`)
+    }
+    if (recommendation.route !== 'DIRECT' || recommendation.model_effort_selectable !== true) {
+      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} recommendation is not selectable DIRECT`)
+    }
+    if (recommendation.router_version !== router.version) {
+      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} router version is inconsistent`)
+    }
+    for (const field of ['task', 'role', 'model', 'effort']) {
+      if (entry[field] !== recommendation[field]) {
+        throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name}.${field} conflicts with recommendation`)
+      }
+    }
+    planSha256(entry.recommendation_sha256, `model plan node ${name}.recommendation_sha256`)
+    if (hashText(stableJson(recommendation)) !== entry.recommendation_sha256) {
+      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} recommendation SHA mismatch`)
+    }
   }
+  verifyModelPlanReplay(document, compiler, router, sourceSpec)
   const normalized = jsonClone(document, 'MODEL_PLAN_INVALID')
   const serialized = `${JSON.stringify(normalized, null, 2)}\n`
   return {
@@ -312,38 +492,52 @@ function nodeLabel(value, field) {
   return value
 }
 
-function resolveNodeOptions(options, nodeId, context) {
-  const name = nodeLabel(options.name, 'name')
-  if (context.modelPlan !== null && !name) {
+function publicNodeLabel(value, field, prompt) {
+  const label = nodeLabel(value, field)
+  if (label === null || !prompt) return label
+  if (label === prompt) {
+    throw new RunnerError('AGENT_LABEL_EQUALS_PROMPT', `${field} must not equal the raw agent prompt`)
+  }
+  return label.includes(prompt) ? redactText(label, [prompt]) : label
+}
+
+function resolveNodeOptions(options, nodeId, context, prompt) {
+  const lookupName = nodeLabel(options.name, 'name')
+  const publicName = publicNodeLabel(lookupName, 'name', prompt)
+  if (context.modelPlan !== null && !lookupName) {
     throw new RunnerError('MODEL_PLAN_NODE_NAME_REQUIRED', 'agent name is required when --model-plan is used')
   }
-  const planEntry = context.modelPlan !== null && Object.hasOwn(context.modelPlan.nodes, name)
-    ? context.modelPlan.nodes[name]
+  const planEntry = context.modelPlan !== null && Object.hasOwn(context.modelPlan.nodes, lookupName)
+    ? context.modelPlan.nodes[lookupName]
     : null
   if (context.modelPlan !== null && !planEntry) {
-    throw new RunnerError('MODEL_PLAN_NODE_MISSING', `Model plan has no node named ${name}`)
+    throw new RunnerError('MODEL_PLAN_NODE_MISSING', `Model plan has no node named ${publicName}`)
   }
   for (const field of ['task', 'role', 'model', 'effort']) {
     if (planEntry && options[field] !== undefined && options[field] !== planEntry[field]) {
-      throw new RunnerError('MODEL_PLAN_CONFLICT', `agent ${field} conflicts with model plan node ${name}`)
+      throw new RunnerError('MODEL_PLAN_CONFLICT', `agent ${field} conflicts with model plan node ${publicName}`)
     }
   }
-  const task = nodeLabel(options.task ?? planEntry?.task, 'task')
-  const role = nodeLabel(options.role ?? planEntry?.role, 'role')
-  const model = nodeLabel(options.model ?? planEntry?.model, 'model')
+  const task = options.task ?? planEntry?.task
+  const role = options.role ?? planEntry?.role
+  const model = options.model ?? planEntry?.model
   const effort = options.effort ?? planEntry?.effort ?? null
-  if (effort !== null && !EFFORTS.has(effort)) {
-    throw new RunnerError('AGENT_OPTIONS_INVALID', `Unsupported effort: ${effort}`)
+  if (effort !== null && (typeof effort !== 'string' || !EFFORTS.has(effort))) {
+    throw new RunnerError('AGENT_OPTIONS_INVALID', 'effort must be one of none, low, medium, or high')
   }
   return {
-    name: name ?? nodeId,
-    task,
-    role,
-    model_requested: model,
-    effort_requested: effort,
-    model_observed: null,
-    effort_observed: null,
-    observation_status: model || effort ? 'requested_not_verified' : 'not_requested',
+    publicOptions: {
+      name: publicName ?? nodeId,
+      task: publicNodeLabel(task, 'task', prompt),
+      role: publicNodeLabel(role, 'role', prompt),
+      model_requested: publicNodeLabel(model, 'model', prompt),
+      effort_requested: publicNodeLabel(effort, 'effort', prompt),
+      model_observed: null,
+      effort_observed: null,
+      observation_status: model || effort ? 'requested_not_verified' : 'not_requested',
+    },
+    modelArgument: model ?? null,
+    effortArgument: effort,
   }
 }
 
@@ -381,6 +575,8 @@ function createRuntime(context) {
   let eventSequence = 0
   let currentPhase = null
   let liveHeaderShown = false
+  const issuedAgentCalls = []
+  let agentCallsClosed = false
   const cache = { hits: 0, misses: 0 }
   const liveStatus = {
     schema_version: 'codexchild.live-status.v1',
@@ -547,15 +743,18 @@ function createRuntime(context) {
     writeJson(path.join(context.nodesDir, `${record.nodeId}.json`), record)
   }
 
-  async function agent(prompt, options = {}) {
+  async function runAgent(prompt, options = {}) {
     if (typeof prompt !== 'string') throw new RunnerError('AGENT_PROMPT_INVALID', 'agent prompt must be a string')
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
       throw new RunnerError('AGENT_OPTIONS_INVALID', 'agent options must be an object')
     }
     nodeCounter += 1
     const nodeId = `node-${String(nodeCounter).padStart(4, '0')}`
-    const nodePhase = options.phase ?? currentPhase
-    const nodeOptions = resolveNodeOptions(options, nodeId, context)
+    const nodePhase = publicNodeLabel(options.phase ?? currentPhase, 'phase', prompt)
+    const resolvedOptions = resolveNodeOptions(options, nodeId, context, prompt)
+    const nodeOptions = resolvedOptions.publicOptions
+    const modelArgument = resolvedOptions.modelArgument
+    const effortArgument = resolvedOptions.effortArgument
     const startedMs = Date.now()
     const schema = options.schema === undefined ? null : jsonClone(options.schema, 'SCHEMA_NOT_JSON')
     const promptHash = hashText(prompt)
@@ -571,8 +770,8 @@ function createRuntime(context) {
       modelPlanHash: context.modelPlanHash,
       runnerVersion: context.runnerVersion,
       runnerHash: context.runnerHash,
-      model: nodeOptions.model_requested,
-      effort: nodeOptions.effort_requested,
+      modelHash: modelArgument === null ? null : hashText(modelArgument),
+      effortHash: effortArgument === null ? null : hashText(effortArgument),
     }
     const signatureHash = hashText(stableJson(signature))
     const prior = (context.resumeRecords.get(signatureHash) || []).find(
@@ -672,13 +871,16 @@ function createRuntime(context) {
       '-C', context.cwd,
       '--json',
     ]
-    if (nodeOptions.model_requested) childArgs.push('--model', nodeOptions.model_requested)
-    if (nodeOptions.effort_requested) {
-      childArgs.push('-c', `model_reasoning_effort="${nodeOptions.effort_requested}"`)
+    if (modelArgument) childArgs.push('--model', modelArgument)
+    if (effortArgument) {
+      childArgs.push('-c', `model_reasoning_effort="${effortArgument}"`)
     }
     if (schemaFile) childArgs.push('--output-schema', schemaFile)
     childArgs.push('--output-last-message', lastMessageFile, prompt)
-    const redactedArgs = childArgs.slice(0, -1).concat(`<prompt sha256:${promptHash}>`)
+    const redactedArgs = childArgs
+      .slice(0, -1)
+      .map(argument => redactText(argument, [prompt]))
+      .concat(`<prompt sha256:${promptHash}>`)
     const commandMetadata = {
       executable: path.basename(context.codexBin),
       argv: redactedArgs,
@@ -766,6 +968,75 @@ function createRuntime(context) {
     return value
   }
 
+  function agent(prompt, options = {}) {
+    if (agentCallsClosed) {
+      throw new RunnerError('AGENT_CALLS_CLOSED', 'agent() cannot be called after workflow settlement')
+    }
+    const callNumber = issuedAgentCalls.length + 1
+    const promise = runAgent(prompt, options)
+    const call = {
+      callNumber,
+      consumed: false,
+      settlement: null,
+    }
+    call.settlement = promise.then(
+      () => ({ status: 'fulfilled' }),
+      error => ({ status: 'rejected', code: error.code || 'AGENT_FAILED' }),
+    )
+    issuedAgentCalls.push(call)
+    const consume = () => {
+      call.consumed = true
+    }
+    return {
+      then(onFulfilled, onRejected) {
+        consume()
+        return promise.then(onFulfilled, onRejected)
+      },
+      catch(onRejected) {
+        consume()
+        return promise.catch(onRejected)
+      },
+      finally(onFinally) {
+        consume()
+        return promise.finally(onFinally)
+      },
+      [Symbol.toStringTag]: 'Promise',
+    }
+  }
+
+  async function settleAgentCalls({ requireConsumed = true } = {}) {
+    const settlements = []
+    let settledCount = 0
+    while (true) {
+      while (settledCount < issuedAgentCalls.length) {
+        const batch = issuedAgentCalls.slice(settledCount)
+        const batchSettlements = await Promise.all(batch.map(call => call.settlement))
+        settlements.push(...batchSettlements)
+        settledCount += batch.length
+      }
+      await new Promise(resolve => setImmediate(resolve))
+      if (settledCount === issuedAgentCalls.length) break
+    }
+    agentCallsClosed = true
+    if (!requireConsumed) return settlements
+    const unconsumed = issuedAgentCalls
+      .map((call, index) => ({ call, settlement: settlements[index] }))
+      .filter(item => !item.call.consumed)
+      .map(item => ({
+        call: item.call.callNumber,
+        status: item.settlement.status,
+        ...(item.settlement.code ? { code: item.settlement.code } : {}),
+      }))
+    if (unconsumed.length) {
+      throw new RunnerError(
+        'AGENT_RESULT_UNCONSUMED',
+        `${unconsumed.length} agent() result(s) were not consumed by await or Promise handling`,
+        { calls: unconsumed },
+      )
+    }
+    return settlements
+  }
+
   async function parallel(thunks) {
     if (!Array.isArray(thunks) || thunks.some(thunk => typeof thunk !== 'function')) {
       throw new RunnerError('PARALLEL_INPUT_INVALID', 'parallel expects an array of thunks')
@@ -818,6 +1089,7 @@ function createRuntime(context) {
     cache,
     startRun,
     finishRun,
+    settleAgentCalls,
   }
 }
 
@@ -928,6 +1200,11 @@ async function execute(options) {
     resume_from_run_id: resumeRunId,
   })
 
+  let unhandledAgentCallbackCount = 0
+  const captureUnhandledAgentCallback = () => {
+    unhandledAgentCallbackCount += 1
+  }
+  process.on('unhandledRejection', captureUnhandledAgentCallback)
   try {
     let dryCheck
     try {
@@ -961,6 +1238,14 @@ async function execute(options) {
       displayErrors: true,
     })
     const rawResult = await workflow.runInContext(sandboxContext)
+    await runtime.settleAgentCalls()
+    if (unhandledAgentCallbackCount) {
+      throw new RunnerError(
+        'AGENT_CALLBACK_FAILED',
+        'An asynchronous agent() Promise callback failed',
+        { count: unhandledAgentCallbackCount },
+      )
+    }
     const result = jsonClone(rawResult)
     runtime.journal('run_end', { status: 'success' })
     runtime.finishRun('success')
@@ -980,6 +1265,7 @@ async function execute(options) {
     writeJson(path.join(runDir, 'run.json'), { ...runMetadata, status: 'success', finishedAt: now() })
     return payload
   } catch (error) {
+    await runtime.settleAgentCalls({ requireConsumed: false })
     const normalized = error instanceof RunnerError
       ? error
       : new RunnerError('WORKFLOW_FAILED', error.message)
@@ -1009,6 +1295,8 @@ async function execute(options) {
       finishedAt: now(),
     })
     throw Object.assign(normalized, { payload })
+  } finally {
+    process.off('unhandledRejection', captureUnhandledAgentCallback)
   }
 }
 

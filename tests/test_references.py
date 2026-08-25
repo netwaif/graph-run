@@ -37,11 +37,15 @@ class TestRefs(unittest.TestCase):
         for text in (
             "Claude Code", "Codex", "codex_runner.mjs", "codex_model_plan.py",
             "--model-plan", "model_requested", "requested_not_verified",
+            "recommendation_sha256", "AGENT_RESULT_UNCONSUMED",
+            "AGENT_CALLBACK_FAILED", "AGENT_CALLS_CLOSED", "same-UID",
         ):
             self.assertIn(text, tool_rules)
         for text in (
             "Claude Code", "Codex", "codex_runner.mjs", "model-plan.json",
             "modelPlanHash", "events.jsonl", "live-status.json",
+            "recommendation_sha256", "AGENT_RESULT_UNCONSUMED",
+            "AGENT_CALLBACK_FAILED", "AGENT_CALLS_CLOSED", "same-UID",
         ):
             self.assertIn(text, state_contract)
         for text in ("journal.jsonl", "result.json", "cache.jsonl", "transcripts"):
