@@ -63,6 +63,14 @@ class TestCheck(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("FAIL: 실행 시 깨지는 호출", r.stdout)
 
+    def test_rejects_dynamic_import(self):
+        r = run(
+            "export const meta = { name: 'a', description: 'b', phases: [] }\n"
+            "const fs = await import('node:fs')\n"
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("FAIL: 실행 시 깨지는 호출", r.stdout)
+
     def test_allows_forbidden_words_in_strings_and_comments(self):
         r = run(
             "export const meta = { name: 'a', description: 'b', phases: [] }\n"

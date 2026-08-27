@@ -1,0 +1,25 @@
+{
+  "byte_parity": true,
+  "cache_path": "/Users/gimsuyeong/.codex/plugins/cache/graph-run/graph-run/0.3.0",
+  "enabled": true,
+  "installed": true,
+  "installed_file_count": 17,
+  "installed_runner_first_run_id": "gr_20260824172745226_e0a93fae",
+  "installed_runner_resume_cache": {
+    "hits": 1,
+    "misses": 0
+  },
+  "installed_runner_resume_run_id": "gr_20260824172757953_2ace1eec",
+  "installed_skill_smoke": "PLAIN_SESSION",
+  "installed_tree_sha256": "95c094e79e3063967716199d6673ab8e828cdc162795b831ebe6f4159e7107b4",
+  "plugin_id": "graph-run@graph-run",
+  "runner_sha256": "d15451cb6be4718aab0658b871f74fea1c1abd5c59c010300087fc6cced481c2",
+  "schema_version": "codexchild.canonical-install-evidence.v2",
+  "source": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824",
+  "source_authoritative_first_run_id": "gr_20260824172706360_5b730fd4",
+  "source_authoritative_resume_run_id": "gr_20260824172709955_a664c03d",
+  "source_file_count": 17,
+  "source_tree_sha256": "95c094e79e3063967716199d6673ab8e828cdc162795b831ebe6f4159e7107b4",
+  "status": "PASS",
+  "version": "0.3.0"
+}

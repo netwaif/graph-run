@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "runId": "gr_20260824164740438_9e89f12b",
+  "runDir": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.0/smoke/state/runs/gr_20260824164740438_9e89f12b",
+  "transcriptDir": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.0/smoke/state/runs/gr_20260824164740438_9e89f12b/transcripts",
+  "eventsFile": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.0/smoke/state/runs/gr_20260824164740438_9e89f12b/events.jsonl",
+  "liveStatusFile": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.0/smoke/state/runs/gr_20260824164740438_9e89f12b/live-status.json",
+  "runnerVersion": "0.3.0",
+  "runnerHash": "0809f4609710b3207093c38179978124f8be478b81a86979758eb9f79cfbf8bb",
+  "result": {
+    "value": {
+      "marker": "CODEXCHILD_V030_PROVIDER_SMOKE_OK",
+      "pass": true
+    }
+  },
+  "cache": {
+    "hits": 0,
+    "misses": 1
+  }
+}

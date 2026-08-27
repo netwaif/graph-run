@@ -1,0 +1,37 @@
+{
+  "added_line_scan": {
+    "bearer": 0,
+    "cloud_key": 0,
+    "credential_assignment": 0,
+    "private_key": 0
+  },
+  "artifact_files_scanned": 31,
+  "artifact_secret_hits": [],
+  "changed_files": [
+    ".claude-plugin/marketplace.json",
+    "CHANGELOG.md",
+    "README.md",
+    "plugins/graph-run/.claude-plugin/plugin.json",
+    "plugins/graph-run/.codex-plugin/plugin.json",
+    "plugins/graph-run/skills/graph-run/SKILL.md",
+    "plugins/graph-run/skills/graph-run/references/state-contract.md",
+    "plugins/graph-run/skills/graph-run/references/tool-rules.md",
+    "plugins/graph-run/skills/graph-run/scripts/codex_model_plan.py",
+    "plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs",
+    "tests/test_codex_model_plan.py",
+    "tests/test_codex_runner.py",
+    "tests/test_meta.py",
+    "tests/test_references.py"
+  ],
+  "raw_secret_recorded": false,
+  "schema_version": "codexchild.v031-r4-security.v1",
+  "source_checks": {
+    "fixed_callback_error_present": true,
+    "raw_unhandled_reason_storage_hits": 0,
+    "shell_false_hits": 2,
+    "shell_true_hits": 0,
+    "terminal_latch_present": true
+  },
+  "status": "PASS",
+  "tracked_diff_sha256": "3b5097a09f89d92cfd5300c272f873259d3cc4640f806047cdbd9e7430dca0b6"
+}

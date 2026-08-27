@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "required": [
+    "marker",
+    "pass"
+  ],
+  "properties": {
+    "marker": {
+      "type": "string",
+      "enum": [
+        "CODEXCHILD_V031_PROVIDER_SMOKE_OK"
+      ]
+    },
+    "pass": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    }
+  },
+  "additionalProperties": false
+}

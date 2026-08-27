@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"01a034b4-fa41-7a51-a235-c1d99eee9597"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Under-development features enabled: chronicle. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in /Users/gimsuyeong/.codex/config.toml."}}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"{\"marker\":\"CODEXCHILD_V030_PROVIDER_SMOKE_OK\",\"pass\":true}"}}
+{"type":"turn.completed","usage":{"input_tokens":20371,"cached_input_tokens":0,"output_tokens":28,"reasoning_output_tokens":0}}

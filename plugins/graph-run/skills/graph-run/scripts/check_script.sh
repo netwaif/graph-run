@@ -73,7 +73,7 @@ if ! node "$stripper" "$f" "$stripped" 2>"$errfile"; then
 fi
 
 # 실행 시 깨지는 호출 — 문자열·주석 밖에서만 탐지.
-hits=$(grep -nE 'Date\.now[[:space:]]*\(|Math\.random[[:space:]]*\(|new[[:space:]]+Date[[:space:]]*\([[:space:]]*\)|(^|[^A-Za-z0-9_$])require[[:space:]]*\(' "$stripped")
+hits=$(grep -nE 'Date\.now[[:space:]]*\(|Math\.random[[:space:]]*\(|new[[:space:]]+Date[[:space:]]*\([[:space:]]*\)|(^|[^A-Za-z0-9_$])(require|import)[[:space:]]*\(' "$stripped")
 if [ -n "$hits" ]; then
   echo "FAIL: 실행 시 깨지는 호출"
   echo "$hits"

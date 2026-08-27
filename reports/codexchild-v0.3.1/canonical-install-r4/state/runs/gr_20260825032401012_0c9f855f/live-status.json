@@ -1,0 +1,25 @@
+{
+  "schema_version": "codexchild.live-status.v1",
+  "run_id": "gr_20260825032401012_0c9f855f",
+  "status": "success",
+  "started_at": "2026-08-25T03:24:01.013Z",
+  "updated_at": "2026-08-25T03:24:07.429Z",
+  "nodes": {
+    "node-0001": {
+      "node_id": "node-0001",
+      "name": "smoke",
+      "task": "Read-only provider smoke",
+      "role": "mechanical",
+      "phase": "Smoke",
+      "model_requested": "gpt-5.6-luna",
+      "effort_requested": "low",
+      "model_observed": null,
+      "effort_observed": null,
+      "observation_status": "requested_not_verified",
+      "status": "done",
+      "elapsed_ms": 6352,
+      "last_activity": "success"
+    }
+  },
+  "finished_at": "2026-08-25T03:24:07.429Z"
+}

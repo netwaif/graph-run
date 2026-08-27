@@ -1,0 +1,82 @@
+{
+  "args_sha256": "1b922eda60f241f59312e45861e2739240834b73cea00e1c610fd9b1d14a7f65",
+  "external_side_effect": false,
+  "first": {
+    "cache": {
+      "hits": 0,
+      "misses": 1
+    },
+    "effort_observed": null,
+    "effort_requested": "low",
+    "events": [
+      "run_start",
+      "node_queued",
+      "node_start",
+      "node_activity",
+      "node_activity",
+      "node_activity",
+      "node_activity",
+      "node_activity",
+      "node_activity",
+      "node_end",
+      "run_end"
+    ],
+    "model_observed": null,
+    "model_plan_hash": "a3d1e1678af4a7af7d4f423f43cfe9576d939085f385ca4206580ca829c286e3",
+    "model_requested": "gpt-5.6-luna",
+    "node_activity_count": 6,
+    "observation_status": "requested_not_verified",
+    "run_id": "gr_20260825025806609_ec0cd0d6",
+    "runner_hash": "10829d30b1b46406a69a9fe34c1bbe6085845cc762c17554a021649280d491ef",
+    "runner_version": "0.3.1"
+  },
+  "parent_channels": {
+    "first_stderr": {
+      "path": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.1/smoke-r4/parent-stderr-first.txt",
+      "sha256": "9c7ab54c558eb978b725d0b9b31716532e0a823bebfdff4039928ed382df2255"
+    },
+    "first_stdout": {
+      "path": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.1/smoke-r4/parent-stdout-first.txt",
+      "sha256": "bf60d5ae3eb690255bd9e6a131519c43017ee03ef2d0f47a4d3416ccca7292f0"
+    },
+    "resume_stderr": {
+      "path": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.1/smoke-r4/parent-stderr-resume.txt",
+      "sha256": "01d484632d79a07f3ed5979204fa31c8f11d1a8fcd452bfa4d4136e5d160d1e8"
+    },
+    "resume_stdout": {
+      "path": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.1/smoke-r4/parent-stdout-resume.txt",
+      "sha256": "27167841c6bb32071286e8de950f95a2cf07f04edd08d3bf624f28cbed1e5090"
+    }
+  },
+  "plan_sha256": "a3d1e1678af4a7af7d4f423f43cfe9576d939085f385ca4206580ca829c286e3",
+  "raw_secret_recorded": false,
+  "resume": {
+    "cache": {
+      "hits": 1,
+      "misses": 0
+    },
+    "effort_observed": null,
+    "effort_requested": "low",
+    "events": [
+      "run_start",
+      "node_queued",
+      "node_start",
+      "node_end",
+      "run_end"
+    ],
+    "model_observed": null,
+    "model_plan_hash": "a3d1e1678af4a7af7d4f423f43cfe9576d939085f385ca4206580ca829c286e3",
+    "model_requested": "gpt-5.6-luna",
+    "node_activity_count": 0,
+    "observation_status": "requested_not_verified",
+    "run_id": "gr_20260825025812215_8fdfcfb2",
+    "runner_hash": "10829d30b1b46406a69a9fe34c1bbe6085845cc762c17554a021649280d491ef",
+    "runner_version": "0.3.1"
+  },
+  "routing_spec_sha256": "3d161d2f566d5b6b3e8e75214731429b327b95c367aa38fe4fcc9ce1d0d84890",
+  "runner_sha256": "10829d30b1b46406a69a9fe34c1bbe6085845cc762c17554a021649280d491ef",
+  "sandbox": "read-only",
+  "schema_version": "codexchild.v031-r4-smoke-receipt.v1",
+  "status": "PASS",
+  "workflow_sha256": "69e81f6b9c225609f3c0c1803279cf4f147b332630b99ffb2d8a510f50dae008"
+}

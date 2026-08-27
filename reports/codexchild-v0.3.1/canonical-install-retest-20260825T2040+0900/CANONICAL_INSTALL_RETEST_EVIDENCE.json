@@ -1,0 +1,70 @@
+{
+  "byte_parity": true,
+  "cache_file_count": 16,
+  "cache_path": "/Users/gimsuyeong/.codex/plugins/cache/graph-run/graph-run/0.3.1",
+  "external_side_effect": false,
+  "extra": [],
+  "first": {
+    "cache": {
+      "hits": 0,
+      "misses": 1
+    },
+    "events": [
+      "run_start",
+      "node_queued",
+      "node_start",
+      "node_activity",
+      "node_activity",
+      "node_activity",
+      "node_activity",
+      "node_activity",
+      "node_activity",
+      "node_end",
+      "run_end"
+    ],
+    "model_plan_hash": "f4c768b4af9c6e2eb0a80e8146ddfabe22865b3d09c66da34d682b1bce2c9204",
+    "node_activity_count": 6,
+    "observation_status": "requested_not_verified",
+    "run_id": "gr_20260825114141040_2a6963bf",
+    "runner_hash": "10829d30b1b46406a69a9fe34c1bbe6085845cc762c17554a021649280d491ef",
+    "runner_version": "0.3.1"
+  },
+  "fresh_process_registry": {
+    "enabled": true,
+    "installed": true,
+    "readback_sha256": "10f95614b605c5cbdc2288a95f83fea0b3448fdfe33c7d80010bad31ba98e19a",
+    "version": "0.3.1"
+  },
+  "mismatches": [],
+  "missing": [],
+  "model_plan_sha256": "f4c768b4af9c6e2eb0a80e8146ddfabe22865b3d09c66da34d682b1bce2c9204",
+  "plugin_id": "graph-run@graph-run",
+  "raw_secret_recorded": false,
+  "resume": {
+    "cache": {
+      "hits": 1,
+      "misses": 0
+    },
+    "events": [
+      "run_start",
+      "node_queued",
+      "node_start",
+      "node_end",
+      "run_end"
+    ],
+    "model_plan_hash": "f4c768b4af9c6e2eb0a80e8146ddfabe22865b3d09c66da34d682b1bce2c9204",
+    "node_activity_count": 0,
+    "observation_status": "requested_not_verified",
+    "run_id": "gr_20260825114148424_6d8e60fd",
+    "runner_hash": "10829d30b1b46406a69a9fe34c1bbe6085845cc762c17554a021649280d491ef",
+    "runner_version": "0.3.1"
+  },
+  "runner_sha256": "10829d30b1b46406a69a9fe34c1bbe6085845cc762c17554a021649280d491ef",
+  "sandbox": "read-only",
+  "schema_version": "codexchild.v031-canonical-install-retest.v1",
+  "source_file_count": 16,
+  "source_path": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/plugins/graph-run",
+  "status": "PASS",
+  "test_scope": "read-only canonical cache/provider/exact-resume retest",
+  "version": "0.3.1"
+}

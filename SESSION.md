@@ -6,20 +6,21 @@
 ## 목표
 <!-- 이 폴더에서 하는 일. 거의 고정 — 바뀔 때만 명시적으로 수정 -->
 
-Claude Code 마켓플레이스 플러그인 `graph-run` 제작. `/graph-run:graph-run <과제>`로 어떤 과제든 적합성 판정 → 노드·에지·상태 설계 → 승인 게이트 → Workflow 스크립트 설치·실행·재개. 스펙 `docs/superpowers/specs/2026-08-21-graph-run-plugin-design.md`, 계획 `docs/superpowers/plans/2026-08-21-graph-run-plugin.md`. 원칙: 하드코딩 금지·확장 우선, 판단은 모델에·신뢰성은 코드에, 사람 게이트는 그래프 밖. 지시는 타워 세션(Travel-Graph-KML tower)이 사용자 대리로 보낸다.
+Claude Code native `Workflow(...)`와 Codex native `codex_runner.mjs`를 함께 제공하는 `graph-run` 플러그인 유지·upstream. Claude는 `/graph-run:graph-run <과제>`, Codex/Hermes는 canonical `CODEX_HOME=~/.codex`의 `graph-run@graph-run` 0.3.1 runner를 사용한다. 적합성 판정 → 설계 → 승인 → 실행 → exact resume를 동일 계약으로 보존한다.
 
 ## 현재 상태
 <!-- 덮어쓰기. 항상 짧게 — 지금 어디까지 왔는지 스냅샷만 -->
 
-2026-08-21 마감: 코드 완료·GitHub 공개·v0.1.0 릴리즈(https://github.com/netwaif/graph-run). HEAD `91d4772`(master=origin), `tests/run.sh` = ALL TESTS PASS, 트리 깨끗. loadout `session-handoff` 조각 설치됨(CLAUDE.md). **로컬/GitHub 소스 설치·스모크 2건 미실행 — 사용자 손 대기.** SDD 렛저: `.superpowers/sdd/2026-08-21-graph-run-plugin/progress.md`(git-ignored).
+2026-08-27: 호스트 0~5 닫힘. 구멍 6개 기계 조건화(rev2 설계+TDD 160/160), 4벤더 호스트·자식 전원 실기 실증
+(codex 자식 포함 — 한도 아님·신뢰 디렉터리 문제였음), 위젯 workflow 수준(DAG·내레이터·라이브 전사·다이제스트·런 선택기),
+gemini는 agy 심으로. 커밋 4개(e3a7ad1~9f800bc) → **Gforce10-design/graph-run 포크**에 push 완료. 설치본 rsync 동기화.
 
 ## 다음 단계
 <!-- 덮어쓰기. 첫 항목 = 다음 세션이 바로 집어들 일 -->
 
-1. 사용자 로컬 설치·스모크 2건 결과 받기 — `/plugin marketplace add ~/ai-folder/dev/graph-run` → `/plugin install graph-run@graph-run` → 새 세션에서 `graph-run:graph-run` 표시 확인 → (a) 임시 폴더에서 `/graph-run:graph-run README 오타 고쳐줘` = 축별 근거 표 + 일반 세션 권고 + 파일 0건 (b) `/graph-run:graph-run 문장 5개를 각각 검수해 문체·사실 오류를 fail_class로 가르고, 문체 오류만 1회 수정 재시도` = 설계→승인→스캐폴드→드라이 체크→Workflow 실행→run-state `runs[0].runId` 기록. 드러난 결함은 **테스트부터 추가**해 수정·커밋.
-2. CHANGELOG.md에 "로컬 설치 확인 2026-08-21" 한 줄 추가.
-3. ~~GitHub push~~ 완료(2026-08-21, v0.1.0). 후속: GitHub 소스 설치 검증 `/plugin marketplace add netwaif/graph-run` → 사용자 확인 필요.
-4. 여행 KML 예제 `examples/travel-kml/` — 촬영 후 타워가 넘김(폴더 추가 = 등록, SKILL.md 수정 불필요).
+1. (선택) upstream(netwaif) PR 후보 분리 — 펜스 허용 파서·라이브 스트리밍 등 환경 비의존 개선만. 오너 지시 시.
+2. (선택) 실전 과제 1건으로 승인 포함 전 사이클 운용(승인은 approval.json canonical SHA).
+3. 위젯 서버는 `live_widget_server.py --root <state 상위> --port 8787` 재기동으로 언제든 복구.
 
 ## 결정 기록
 <!-- 누적. 삭제 금지. 형식: - YYYY-MM-DD 한 줄 -->
@@ -41,6 +42,18 @@ Claude Code 마켓플레이스 플러그인 `graph-run` 제작. `/graph-run:grap
 - 2026-08-21 [보류8] CHANGELOG "로컬 설치 확인" 줄은 스모크 후 추가.
 - 2026-08-21 loadout `session-handoff` 조각만 담음(CLAUDE.md 신설, 다른 조각 없음) — 이 세션은 타워 지시를 받는 구현 세션.
 - 2026-08-21 GitHub 공개·v0.1.0 릴리즈 — https://github.com/netwaif/graph-run / https://github.com/netwaif/graph-run/releases/tag/v0.1.0 (사용자가 권한 승인 후 이 세션에서 실행).
+- 2026-08-25 Claude native를 보존하면서 Codex-native runner/model-plan/events/exact-resume를 0.3.1로 확정. Hermes는 Claude 포맷을 복제하지 않고 native Codex plugin으로 연결한다.
+- 2026-08-25 current account `Gforce10-design`의 `netwaif/graph-run` 권한은 pull=true/push=false. issue #1 제출은 완료했지만 push/PR/adoption은 주장하지 않는다.
+- 2026-08-26 모델=어느 뇌, effort=사고 깊이. 같은 방향 묶지 않음. 검수는 다른 눈+그중 cheapest_of.
+- 2026-08-26 호스트 0–5 설계 REJECT(채택 구멍 6). scaffold 빈 js+compile skip 교착.
+- 2026-08-26 graph-run 인계는 새 tmux가 아니라 이미 열린 Orca 탭 Claude Code.
+- 2026-08-26 `/progress`는 공개 IA 매핑. Claude 위젯 복제 아님.
+- 2026-08-27 구멍 6개 기계 조건화: FIT enum+axes5 즉시종료 / OWNER=compile 기계게이트(approval.json canonical SHA) / 빈 템플릿만 filled / 표↔SHA 결합 / needsJudgment===true opt-in / 미지 fail_class fail-closed.
+- 2026-08-27 실 CLI 3결함 수정: json 코드펜스 허용 추출·retry 노드 model plan 등재(+검수 지적 첨부)·코드 칸(model none) LLM 0회 컴파일.
+- 2026-08-27 gemini-cli 개인 무료 티어 폐쇄(Antigravity 이관) → `agy_gemini_shim.sh`(--gemini-bin). 기본 모델 Gemini 3.7 Flash High(중립 벤치 3.1 Pro보다 우위 — 오너 지적으로 정정), Pro는 GRAPH_RUN_AGY_PRO_MODEL.
+- 2026-08-27 위젯은 러너(live-status/events)에 붙는 공용 화면 — 호스트별 위젯 아님. DAG 영수증은 런 인접 것만.
+- 2026-08-27 Grok 호스트 실증(gr_20260826160606334_eeafa3fe) — 전제: `~/.grok/skills/graph-run` 심링크. Codex 자식 실증(gr_20260827110351038_a2550b92) — 전제: 신뢰 디렉터리 cwd(스크래치는 "Not inside a trusted directory").
+- 2026-08-27 netwaif는 원작자(타인) 확정. push는 포크 origin=Gforce10-design/graph-run으로만, upstream은 읽기 전용. (44행의 push:false 기록을 먼저 확인 안 하고 netwaif로 push 시도한 것은 이 세션의 미스.)
 
 ## 파일 흔적
 <!-- 누적. 만든/고친 파일의 경로를 그대로 적는다. "설정 파일 고침" 같은 산문 금지 -->
@@ -65,3 +78,24 @@ Claude Code 마켓플레이스 플러그인 `graph-run` 제작. `/graph-run:grap
 - `SESSION.md` 이 파일
 - `CLAUDE.md` loadout session-handoff 마커 블록(세션 시작/마감 절차)
 - `SESSION.template.md` loadout 딸린 템플릿(원본 양식, 수정 금지)
+- `plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs` CodexChild v0.3.1 runner
+- `plugins/graph-run/skills/graph-run/scripts/codex_model_plan.py` external-router model plan compiler
+- `tests/test_codex_runner.py`, `tests/test_codexchild_v031_repair.py`, `tests/test_codex_model_plan.py` Codex native/runtime regressions
+- `reports/codexchild-v0.3.1/maintainer-handoff/` permission packet, bundle, patches, fresh-apply proof
+- `plugins/graph-run/skills/graph-run/scripts/vendor_tier.py` `assign`/`cheapest_of`/`evaluator_pairs`
+- `plugins/graph-run/skills/graph-run/scripts/workflow_progress.py` `/progress` IA
+- `.hermes/plans/2026-08-26_190041-graph-run-host-0-5.md` 호스트 설계(REJECT)
+- `.hermes/plans/2026-08-26T19-57-30+0900-COMPRESSION_PACKET.md` SHA ad6999338a5581704a289d4b421df67916b50ad37c2169cf953b31522ba7d758
+- `.hermes/plans/2026-08-26-claude-handoff.md` Orca Claude 인계
+- `/Users/gimsuyeong/Documents/Syncthings/옵시디언/나의 제2의 뇌/00. 지식 위키/raw/dev/2026-08-26-graph-run-host-0-5.md` AlphaVaults raw
+- `.hermes/plans/2026-08-26-graph-run-host-0-5-rev2.md` 채택 구멍 6 반영 설계(supersedes REJECT본)
+- `plugins/graph-run/skills/graph-run/templates/host-lifecycle.js` FIT enum·axes5·항상 OWNER 정지·retry 지적 첨부
+- `plugins/graph-run/skills/graph-run/templates/host-routing-spec.json` 4노드+retry 4종
+- `plugins/graph-run/skills/graph-run/scripts/compile_workflow.py` `compile_workflow`·`canonical_sha`·`check_approval`·`is_code_node`·`generate`
+- `plugins/graph-run/skills/graph-run/scripts/agy_gemini_shim.sh` gemini 자식→agy 번역(GRAPH_RUN_AGY_BIN/_PRO_MODEL)
+- `plugins/graph-run/skills/graph-run/scripts/live_widget_server.py` `create_server`·`dag_from_run`·`narrator_from_run`·`live_tail(digest)`
+- `plugins/graph-run/skills/graph-run/scripts/progress-widget/index.html` DAG SVG·내레이터·라이브 다이제스트·런 선택기
+- `tests/test_host_lifecycle.py`·`test_compile_workflow.py`·`test_agy_gemini_shim.py`·`test_live_widget_server.py` 신규 회귀
+- `~/.grok/skills/graph-run` → 설치본 심링크(Grok 호스트 스킬 발견 경로)
+- `~/.hermes/skills/orchestration/graph-run/SKILL.md` v1.3.0 브리지(표=result.json, compile 게이트, agy 경로)
+- `/Users/gimsuyeong/Developer/VibeCoding/alphavaults-out/sources/2026-08-27-graph-run-host05-four-vendor-close.md` 세션 지식(볼트 색인·질의 검증됨)

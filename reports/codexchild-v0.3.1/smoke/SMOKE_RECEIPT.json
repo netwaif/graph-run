@@ -1,0 +1,82 @@
+{
+  "schema_version": "codexchild.v031-smoke-receipt.v1",
+  "status": "PASS",
+  "plan_sha256": "05c194028a47d4df12a0b1d62688323172df5245e938642c783a88ca1156b4bc",
+  "routing_spec_sha256": "3d161d2f566d5b6b3e8e75214731429b327b95c367aa38fe4fcc9ce1d0d84890",
+  "workflow_sha256": "d873d11f5abe5be0ec13da743f66a5345e7f2d83681ada3f19d33aef8ed9c158",
+  "args_sha256": "78adc2754bbb2b53662ac6f7ef3326bec14c15682a6e04414638d9866b2c4cef",
+  "first": {
+    "run_id": "gr_20260825020544889_f89f9738",
+    "ok": true,
+    "cache": {
+      "hits": 0,
+      "misses": 1
+    },
+    "result": {
+      "value": {
+        "marker": "CODEXCHILD_V031_PROVIDER_SMOKE_OK",
+        "pass": true
+      }
+    },
+    "runner_version": "0.3.1",
+    "runner_hash": "63b8f85ae987b01bdabdb9cd49151aea0aea588a5c2d508219389a8fa6c36cda",
+    "model_plan_hash": "05c194028a47d4df12a0b1d62688323172df5245e938642c783a88ca1156b4bc",
+    "model_requested": "gpt-5.6-luna",
+    "effort_requested": "low",
+    "model_observed": null,
+    "effort_observed": null,
+    "observation_status": "requested_not_verified",
+    "events": [
+      "run_start",
+      "node_queued",
+      "node_start",
+      "node_activity",
+      "node_activity",
+      "node_activity",
+      "node_activity",
+      "node_activity",
+      "node_end",
+      "run_end"
+    ],
+    "node_activity_count": 5
+  },
+  "resume": {
+    "run_id": "gr_20260825020606907_ef4415d8",
+    "ok": true,
+    "cache": {
+      "hits": 1,
+      "misses": 0
+    },
+    "result": {
+      "value": {
+        "marker": "CODEXCHILD_V031_PROVIDER_SMOKE_OK",
+        "pass": true
+      }
+    },
+    "runner_version": "0.3.1",
+    "runner_hash": "63b8f85ae987b01bdabdb9cd49151aea0aea588a5c2d508219389a8fa6c36cda",
+    "model_plan_hash": "05c194028a47d4df12a0b1d62688323172df5245e938642c783a88ca1156b4bc",
+    "model_requested": "gpt-5.6-luna",
+    "effort_requested": "low",
+    "model_observed": null,
+    "effort_observed": null,
+    "observation_status": "requested_not_verified",
+    "events": [
+      "run_start",
+      "node_queued",
+      "node_start",
+      "node_end",
+      "run_end"
+    ],
+    "node_activity_count": 0
+  },
+  "parent_channels": {
+    "first_stdout_lines": 1,
+    "resume_stdout_lines": 1,
+    "first_stderr_live_view": true,
+    "resume_stderr_live_view": true
+  },
+  "external_side_effect": false,
+  "sandbox": "read-only",
+  "raw_secret_recorded": false
+}

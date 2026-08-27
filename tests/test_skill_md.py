@@ -21,5 +21,26 @@ class TestSkill(unittest.TestCase):
         md = (SK.parents[1] / "examples/README.md").read_text()
         self.assertIn("README.md", md)
 
+    def test_explicit_host_runtime_selection(self):
+        md = (SK / "SKILL.md").read_text()
+        for text in (
+            "Claude Code", "Codex", "Workflow({", "codex_runner.mjs",
+            "codex_model_plan.py", "--model-plan", "events.jsonl", "live-status.json",
+            "/graph-run:graph-run", "$graph-run", "--resume-from",
+            "host-lifecycle.js", "Grok",
+        ):
+            self.assertIn(text, md)
+
+    def test_owner_gate_is_a_machine_condition_and_tables_come_from_result_json(self):
+        md = (SK / "SKILL.md").read_text()
+        for text in (
+            "compile_workflow.py", "approval.json", "design_sha256",
+            "result.fit.axes", "result.design.nodes", "OWNER_GATE",
+            "WORKFLOW_BODY_MODIFIED",
+        ):
+            self.assertIn(text, md)
+        self.assertNotIn("SCAFFOLD는 그 표로", md)
+
+
 if __name__ == "__main__":
     unittest.main()

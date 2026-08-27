@@ -1,0 +1,35 @@
+{
+  "executable": "codex",
+  "argv": [
+    "exec",
+    "--ephemeral",
+    "--sandbox",
+    "read-only",
+    "-C",
+    "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824",
+    "--json",
+    "--model",
+    "gpt-5.6-luna",
+    "-c",
+    "model_reasoning_effort=\"low\"",
+    "--output-schema",
+    "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.1/smoke/state/runs/gr_20260825020544889_f89f9738/transcripts/node-0001/output-schema.json",
+    "--output-last-message",
+    "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.1/smoke/state/runs/gr_20260825020544889_f89f9738/transcripts/node-0001/last-message.txt",
+    "<prompt sha256:5a0d39586d6892094b120c0f5f37c9f694c779395cbce1fb8e5c115b857190a3>"
+  ],
+  "cwd": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824",
+  "environment": {
+    "CODEX_HOME": "/Users/gimsuyeong/.codex"
+  },
+  "nodeId": "node-0001",
+  "phase": "Smoke",
+  "name": "smoke",
+  "task": "Read-only provider smoke",
+  "role": "mechanical",
+  "model_requested": "gpt-5.6-luna",
+  "effort_requested": "low",
+  "model_observed": null,
+  "effort_observed": null,
+  "observation_status": "requested_not_verified"
+}

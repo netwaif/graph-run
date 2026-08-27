@@ -1,0 +1,6 @@
+{"type":"thread.started","thread_id":"01a038b9-e2af-7fd0-99cf-e05af071db4a"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Under-development features enabled: chronicle. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in /Users/gimsuyeong/.codex/config.toml."}}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_1","type":"error","message":"Exceeded skills context budget of 2%. All skill descriptions were removed and 32 additional skills were not included in the model-visible skills list."}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"{\"marker\":\"CODEXCHILD_V031_R4_PROVIDER_SMOKE_OK\",\"pass\":true}"}}
+{"type":"turn.completed","usage":{"input_tokens":22750,"cached_input_tokens":0,"output_tokens":30,"reasoning_output_tokens":0}}

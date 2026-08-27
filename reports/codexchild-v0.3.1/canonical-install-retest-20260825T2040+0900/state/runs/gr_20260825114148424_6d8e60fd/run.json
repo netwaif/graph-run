@@ -1,0 +1,20 @@
+{
+  "runId": "gr_20260825114148424_6d8e60fd",
+  "status": "success",
+  "script": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.1/smoke-r4/workflow.js",
+  "runnerVersion": "0.3.1",
+  "runnerHash": "10829d30b1b46406a69a9fe34c1bbe6085845cc762c17554a021649280d491ef",
+  "scriptHash": "69e81f6b9c225609f3c0c1803279cf4f147b332630b99ffb2d8a510f50dae008",
+  "argsHash": "e40311b00f2b6db1f773646d9b87b46c86f30fb80d3c8a7851e088b2df03d8f7",
+  "cwd": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824",
+  "sandbox": "read-only",
+  "transcriptDir": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.1/canonical-install-retest-20260825T2040+0900/state/runs/gr_20260825114148424_6d8e60fd/transcripts",
+  "eventsFile": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.1/canonical-install-retest-20260825T2040+0900/state/runs/gr_20260825114148424_6d8e60fd/events.jsonl",
+  "liveStatusFile": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.1/canonical-install-retest-20260825T2040+0900/state/runs/gr_20260825114148424_6d8e60fd/live-status.json",
+  "resumeFromRunId": "gr_20260825114141040_2a6963bf",
+  "modelPlan": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.1/canonical-install-retest-20260825T2040+0900/state/runs/gr_20260825114148424_6d8e60fd/model-plan.json",
+  "modelPlanHash": "f4c768b4af9c6e2eb0a80e8146ddfabe22865b3d09c66da34d682b1bce2c9204",
+  "modelPlanSource": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.1/canonical-install-retest-20260825T2040+0900/model-plan.json",
+  "startedAt": "2026-08-25T11:41:48.426Z",
+  "finishedAt": "2026-08-25T11:41:48.491Z"
+}

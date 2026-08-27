@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dynflow — Claude Code dynamic workflows</title>
+<script src="https://unpkg.com/cytoscape@3.30.2/dist/cytoscape.min.js"></script>
+<script src="https://unpkg.com/elkjs@0.8.2/lib/elk.bundled.js"></script>
+<script src="https://unpkg.com/cytoscape-elk@2.3.0/dist/cytoscape-elk.js"></script>
+<style>
+  :root {
+    --bg:#f9fafb; --panel:#ffffff; --border:#e5e7eb; --txt:#111827;
+    --muted:#6b7280; --accent:#6366f1;
+    --done:#10b981; --running:#3b82f6; --queued:#9ca3af; --error:#ef4444;
+    --phase:#f3f4f6;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+         background:var(--bg); color:var(--txt); height:100vh; overflow:hidden; }
+  #app { display:grid; grid-template-columns:300px 1fr auto; height:100vh; }
+  /* sidebar */
+  #sidebar { background:var(--panel); border-right:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
+  .tabs { display:flex; border-bottom:1px solid var(--border); }
+  .tab { flex:1; padding:10px; text-align:center; cursor:pointer; color:var(--muted); user-select:none; }
+  .tab.active { color:var(--accent); border-bottom:2px solid var(--accent); background:#f3f4f6; font-weight:600; }
+  #list { overflow:auto; flex:1; min-height:0; }
+  .item { padding:12px 14px; border-bottom:1px solid var(--border); cursor:pointer; transition: background 0.15s; }
+  .item:hover { background:#f9fafb; }
+  .item.active { background:#eff6ff; border-left:3px solid var(--accent); padding-left:11px; }
+  .item .name { font-weight:600; margin-bottom:4px; font-size:14px; color:#111827; }
+  .item .desc { color:var(--muted); font-size:13px; max-height:2.8em; overflow:hidden; }
+  .item .meta { color:var(--muted); font-size:12px; margin-top:6px; display:flex; gap:8px; flex-wrap:wrap; }
+  .pill { background:#f3f4f6; border-radius:12px; padding:2px 10px; font-size:12px; color:#4b5563; border:1px solid #e5e7eb; }
+  .status-completed { color:var(--done); }
+  .status-running, .status-in_progress { color:var(--running); }
+  .status-error, .status-failed { color:var(--error); }
+  .searchbar { padding:8px; border-bottom:1px solid var(--border); }
+  .searchbar input { width:100%; background:#ffffff; border:1px solid var(--border); color:var(--txt);
+                     padding:8px 10px; border-radius:6px; outline:none; transition: border-color 0.15s, box-shadow 0.15s; }
+  .searchbar input:focus { border-color:var(--accent); box-shadow:0 0 0 2px rgba(99,102,241,0.2); }
+  /* graph */
+  #graphwrap { position:relative; min-width:0; background:#f9fafb; }
+  #cy { width:100%; height:100%; }
+  #topbar { position:absolute; top:0; left:0; right:0; padding:14px 18px; z-index:5;
+            background:linear-gradient(#f9fafbee,#f9fafbaa,transparent); pointer-events:none; }
+  #topbar h2 { margin:0; font-size:16px; font-weight:600; color:#111827; }
+  #topbar .sub { color:var(--muted); font-size:13px; margin-top:14px; }
+
+  .legend { position:absolute; top:16px; right:16px; z-index:5; background:rgba(255,255,255,0.9); border:1px solid var(--border);
+            border-radius:8px; padding:10px 14px; font-size:12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); backdrop-filter: blur(4px); }
+  .legend .row { display:flex; align-items:center; gap:6px; margin:2px 0; }
+  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
+  /* detail */
+  #detail { display:none; width:360px; position:relative; background:var(--panel); border-left:1px solid var(--border); overflow:auto; padding:20px; box-shadow: -4px 0 15px rgba(0,0,0,0.03); }
+  #detail.active { display:block; }
+  #detail h3 { margin:0 20px 12px 0; font-size:18px; font-weight:600; color:#111827; word-break:break-word; }
+  #detail .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.05em; margin-top:16px; font-weight:500; }
+  #detail .v { margin-top:4px; word-break:break-word; font-size:14px; color:#374151; }
+  #detail pre { background:#f9fafb; border:1px solid var(--border); border-radius:8px; padding:12px;
+                white-space:pre-wrap; word-break:break-word; max-height:240px; overflow:auto; font-size:13px; color:#374151; }
+  #detail pre.clamp { cursor:zoom-in; }
+  #detail pre.clamp:hover { border-color:var(--accent); }
+  .expand { float:right; cursor:pointer; color:var(--accent); font-size:11px; font-weight:600;
+            text-transform:none; letter-spacing:0; }
+  .expand:hover { text-decoration:underline; }
+  /* per-agent execution flow (ordered tool-call timeline) */
+  #detail .flow { margin-top:6px; border:1px solid var(--border); border-radius:8px; background:#f9fafb;
+                  max-height:320px; overflow:auto; }
+  .step { display:flex; align-items:baseline; gap:8px; padding:6px 10px; border-bottom:1px solid #eef0f2; font-size:12px; cursor:pointer; }
+  .step:hover { background:#eef2ff; }
+  .step:last-child { border-bottom:none; }
+  .step-n { color:#9ca3af; font-variant-numeric:tabular-nums; min-width:18px; text-align:right; }
+  .step-tool { font-weight:600; color:#3730a3; white-space:nowrap; }
+  .step-think { font-weight:600; color:#9333ea; white-space:nowrap; font-style:italic; }
+  .step-textrow { background:#faf5ff; }
+  .step-detail { color:#6b7280; font-family:ui-monospace,Menlo,monospace; overflow:hidden;
+                 text-overflow:ellipsis; white-space:nowrap; flex:1; }
+  .step-has-result { color:#10b981; font-size:11px; white-space:nowrap; }
+  /* "view result" entry in the header */
+  .result-link { cursor:pointer; color:var(--accent); font-weight:600; }
+  .result-link:hover { text-decoration:underline; }
+  /* full-screen text viewer for prompt / result */
+  .modal-overlay { display:none; position:fixed; inset:0; z-index:50; background:rgba(17,24,39,0.55);
+                   backdrop-filter:blur(2px); align-items:center; justify-content:center; padding:40px; }
+  .modal-overlay.active { display:flex; }
+  .modal-box { background:var(--panel); border:1px solid var(--border); border-radius:12px;
+               width:min(900px,92vw); max-height:86vh; display:flex; flex-direction:column;
+               box-shadow:0 20px 60px rgba(0,0,0,0.25); }
+  .modal-head { display:flex; align-items:center; justify-content:space-between; gap:12px;
+                padding:14px 18px; border-bottom:1px solid var(--border); }
+  .modal-head h4 { margin:0; font-size:14px; font-weight:700; color:#111827; text-transform:uppercase; letter-spacing:.05em; }
+  .modal-actions { display:flex; align-items:center; gap:6px; }
+  .modal-icon-btn { cursor:pointer; color:var(--muted); background:none; border:none; padding:4px 6px; border-radius:5px; font-size:15px; line-height:1; transition:background 0.1s,color 0.1s; }
+  .modal-icon-btn:hover { background:#f3f4f6; color:#111827; }
+  #modal-body { margin:0; padding:18px; overflow:auto; white-space:pre-wrap; word-break:break-word;
+                font-size:13px; line-height:1.6; color:#1f2937;
+                font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  /* JSON syntax highlight */
+  .jk { color:#6366f1; }   /* key   */
+  .js { color:#059669; }   /* string value */
+  .jn { color:#d97706; }   /* number */
+  .jb { color:#dc2626; }   /* boolean / null */
+  .jp { color:#6b7280; }   /* punctuation */
+  /* split tool-step view: INPUT / RESULT as separate panels */
+  .msec { margin-bottom:16px; }
+  .msec:last-child { margin-bottom:0; }
+  .msec-h { font-size:12px; font-weight:700; letter-spacing:.05em; color:#6b7280; margin-bottom:6px; }
+  .msec-pre { margin:0; padding:12px 14px; background:#f9fafb; border:1px solid var(--border); border-radius:8px;
+              white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.6; color:#1f2937;
+              font-family:ui-monospace,SFMono-Regular,Menlo,monospace; max-height:42vh; overflow:auto; }
+  .msec:first-child .msec-pre { border-left:3px solid #6366f1; }
+  .msec:last-child .msec-pre { border-left:3px solid #10b981; }
+  .badge { display:inline-block; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:600; border: 1px solid transparent; }
+  .empty { color:var(--muted); padding:20px; text-align:center; }
+  .live { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--running);
+          margin-left:6px; animation:pulse 1.2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+  /* bottom sheet — the approval gate's editable-script panel */
+  .sheet { display:none; position:absolute; left:0; right:0; bottom:0; z-index:40; height:46vh;
+           background:var(--panel); border-top:2px solid #f59e0b; box-shadow:0 -8px 24px rgba(0,0,0,0.10);
+           flex-direction:column; }
+  .sheet.active { display:flex; }
+  .sheet .gh { display:flex; align-items:center; gap:10px; padding:10px 16px; border-bottom:1px solid var(--border);
+               background:#fffbeb; }
+  .sheet .gh .gtitle { font-weight:600; font-size:13px; color:#18181b; display:inline-flex; align-items:center; }
+  .sheet .gh .gsub { color:var(--muted); font-size:12px; }
+  .sheet .gh .gx { margin-left:auto; cursor:pointer; color:var(--muted); font-size:16px; }
+  .sheet textarea { flex:1; margin:0; border:0; resize:none; padding:12px 16px; width:100%;
+                    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12.5px; line-height:1.55;
+                    color:#1f2937; background:#f9fafb; outline:none; }
+  .sheet .gf { display:flex; align-items:center; gap:10px; padding:10px 16px; border-top:1px solid var(--border); }
+  .sheet .gf .note { color:var(--muted); font-size:12px; margin-right:auto; }
+  .sheet .gbtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.15s ease;
+    user-select: none;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  }
+  .sheet .gbtn svg { width: 14px; height: 14px; stroke-width: 2; }
+  .sheet .gbtn.approve { background: #18181b; color: #fff; }
+  .sheet .gbtn.approve:hover { background: #27272a; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1); }
+  .sheet .gbtn.edit { background: #fff; color: #18181b; border-color: #e4e4e7; }
+  .sheet .gbtn.edit:hover { background: #f4f4f5; }
+  .sheet .gbtn.reject { background: #fff; color: #ef4444; border-color: #e4e4e7; }
+  .sheet .gbtn.reject:hover { background: #fef2f2; border-color: #fca5a5; }
+
+  /* view switcher (Graph / Timeline / Grid) */
+  #viewswitch { position:absolute; top:16px; left:50%; transform:translateX(-50%); z-index:6;
+                display:none; gap:0; background:#fff; border:1px solid var(--border); border-radius:8px;
+                overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,0.08); }
+  #viewswitch button { border:none; background:#fff; padding:7px 16px; cursor:pointer; font-size:13px;
+                font-weight:500; color:var(--muted); border-right:1px solid var(--border); }
+  #viewswitch button:last-child { border-right:none; }
+  #viewswitch button.active { background:var(--accent); color:#fff; }
+  /* alternate full-area panels that swap with #cy */
+  .view-panel { position:absolute; inset:0; overflow:auto; background:var(--bg); display:none; padding:64px 24px 24px; }
+  .view-panel.active { display:block; }
+  /* result/script/error chips in header */
+  .hbtn { cursor:pointer; color:var(--accent); font-weight:600; pointer-events:auto; }
+  .hbtn:hover { text-decoration:underline; }
+  .hbtn.err { color:var(--error); }
+  /* logs drawer */
+  /* timeline / gantt */
+  .gantt { font-size:12px; }
+  .gantt .lane { display:flex; align-items:center; height:26px; gap:8px; }
+  .gantt .ll { width:200px; flex:0 0 200px; text-align:right; color:#374151; overflow:hidden;
+               text-overflow:ellipsis; white-space:nowrap; padding-right:8px; }
+  .gantt .lt { position:relative; flex:1; height:100%; }
+  .gantt .bar { position:absolute; top:5px; height:16px; border-radius:4px; min-width:3px; cursor:pointer;
+                box-shadow:0 1px 2px rgba(0,0,0,0.1); }
+  .gantt .bar:hover { filter:brightness(1.08); outline:2px solid rgba(99,102,241,0.5); }
+  .gantt .phase-head { font-weight:700; color:#4b5563; margin:14px 0 4px; font-size:13px; }
+  .gantt-axis { position:relative; height:18px; margin-left:208px; color:var(--muted); }
+  .gantt-axis span { position:absolute; transform:translateX(-50%); font-size:11px; }
+  /* breakdown tables */
+  .bd { width:100%; border-collapse:collapse; margin-top:8px; font-size:13px; table-layout:fixed; }
+  .bd th, .bd td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--border); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .bd th { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+  .bd td.num, .bd th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .bd col.c-name { width:40%; }
+  .bd col.c-num  { width:15%; }
+  .bd col.c-bar  { width:20%; }
+  .bd .barcell { position:relative; }
+  .bd .barfill { position:absolute; inset:0; background:rgba(99,102,241,0.12); border-radius:3px; z-index:0; }
+  .bd .barcell span { position:relative; z-index:1; }
+  .listctrl { display:flex; gap:6px; padding:8px; border-bottom:1px solid var(--border); }
+  .listctrl select { flex:1; padding:6px; border:1px solid var(--border); border-radius:6px; background:#fff; font-size:12px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="sidebar">
+    <div class="tabs">
+      <div class="tab active" data-tab="runs">Runs</div>
+    </div>
+    <div class="searchbar"><input id="search" placeholder="filter…" /></div>
+    <div class="listctrl" id="runctrl" style="display:none">
+      <select id="sortsel">
+        <option value="time">newest</option>
+        <option value="tokens">most tokens</option>
+        <option value="duration">longest</option>
+        <option value="agents">most agents</option>
+      </select>
+      <select id="statussel">
+        <option value="">all status</option>
+        <option value="completed">completed</option>
+        <option value="running">running</option>
+        <option value="failed">failed</option>
+      </select>
+    </div>
+    <div id="list"><div class="empty">loading…</div></div>
+  </div>
+
+  <div id="graphwrap">
+    <div id="topbar"><h2 id="title">Select a workflow</h2><div class="sub" id="subtitle"></div></div>
+    <div id="viewswitch">
+      <button data-view="graph" class="active">Graph</button>
+      <button data-view="timeline">Timeline</button>
+    </div>
+    <div class="legend" id="legend">
+      <div class="row"><span class="dot" style="background:var(--done)"></span>done</div>
+      <div class="row"><span class="dot" style="background:var(--running)"></span>running</div>
+      <div class="row"><span class="dot" style="background:var(--queued)"></span>queued</div>
+      <div class="row"><span class="dot" style="background:var(--error)"></span>error</div>
+      <div style="border-top:1px solid var(--border);margin:4px 0"></div>
+      <div class="row"><span class="dot" style="background:#f9fafb;border:2.5px dashed #9ca3af"></span>worktree isolation</div>
+    </div>
+    <div id="cy"></div>
+    <div id="timeline" class="view-panel"></div>
+    <div id="emptyState" style="display:none;position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--muted);font-size:15px;pointer-events:none;"></div>
+  </div>
+
+  <div id="detail"></div>
+</div>
+
+<div id="modal" class="modal-overlay">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h4 id="modal-title"></h4>
+      <div class="modal-actions">
+        <button id="modal-copy" class="modal-icon-btn" title="Copy">⎘</button>
+        <button id="modal-close" class="modal-icon-btn" title="Close">✕</button>
+      </div>
+    </div>
+    <pre id="modal-body"></pre>
+  </div>
+</div>
+
+<!-- approval gate: shown when a PreToolUse hook pauses a Workflow for review -->
+<div id="gate" class="sheet">
+  <div class="gh">
+    <span class="gtitle">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;margin-right:6px;"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+      Workflow pending approval
+    </span>
+    <span class="gsub" id="gate-sub">Review before running — planned DAG above, edit the script below</span>
+    <span class="gx" id="gate-dismiss" title="Dismiss panel (no decision)">✕</span>
+  </div>
+  <textarea id="gate-script" spellcheck="false"></textarea>
+  <div class="gf">
+    <span class="note">"Run my edited version" sends your edits back via updatedInput and runs the modified script</span>
+    <button class="gbtn reject" id="gate-reject">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      Reject with feedback
+    </button>
+    <button class="gbtn edit" id="gate-edit">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>
+      Run my edited version
+    </button>
+    <button class="gbtn approve" id="gate-approve">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      Approve
+    </button>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let cy, currentTab = 'runs', currentId = null, currentKind = null;
+let listCache = { runs: [] };
+let detailTexts = {};
+let currentResult = null;
+let graphView = 'graph';
+let lastGraph = null;
+
+const cyStyle = [
+  { selector: 'node[kind="phase"]', style: {
+      'background-color':'#f3f4f6', 'background-opacity':0.6,
+      'border-width':1, 'border-color':'#d1d5db', 'border-style':'dashed',
+      'label':'data(label)', 'color':'#4b5563', 'font-size':18, 'font-weight':600,
+      'text-valign':'top', 'text-halign':'center', 'text-margin-y':6,
+      'padding':'26px', 'shape':'round-rectangle', 'z-index':1 } },
+  { selector: 'node[kind="agent"], node[kind="op"]', style: {
+      'background-color':'#ffffff', 'label':'data(label)', 'color':'#1f2937',
+      'font-size':12, 'font-weight':500, 'text-valign':'center', 'text-halign':'center',
+      'text-wrap':'ellipsis', 'text-overflow-wrap':'anywhere', 'text-max-width':150, 'width':168, 'height':46,
+      'shape':'round-rectangle', 'border-width':1, 'border-color':'#e5e7eb', 'z-index':2,
+      'shadow-blur': 8, 'shadow-color': '#000000', 'shadow-opacity': 0.04, 'shadow-offset-y': 2 } },
+  // workflow return value — distinct indigo, dashed, sits outside the phases
+  { selector: 'node[kind="result"]', style:{
+      'background-color':'#eef2ff', 'label':'data(label)', 'color':'#3730a3',
+      'font-size':12, 'font-weight':700, 'text-valign':'center', 'text-halign':'center',
+      'text-wrap':'ellipsis', 'text-max-width':150, 'width':184, 'height':48,
+      'shape':'round-rectangle', 'border-width':1.5, 'border-color':'#6366f1',
+      'border-style':'dashed', 'z-index':2 } },
+  // pure-JS code step (no model call) — neutral gray, dashed
+  { selector: 'node[kind="code"]', style:{
+      'background-color':'#f3f4f6', 'label':'data(label)', 'color':'#4b5563',
+      'font-size':12, 'font-weight':500, 'text-valign':'center', 'text-halign':'center',
+      'text-wrap':'ellipsis', 'text-max-width':200, 'width':220, 'height':46,
+      'shape':'round-rectangle', 'border-width':1.5, 'border-color':'#9ca3af',
+      'border-style':'dashed', 'z-index':2 } },
+  { selector: 'node[state="done"]',    style:{ 'background-color':'#ecfdf5', 'border-width':1.5, 'border-color':'#10b981', 'color':'#065f46' } },
+  { selector: 'node[state="running"]', style:{ 'background-color':'#eff6ff', 'border-width':1.5, 'border-color':'#3b82f6', 'color':'#1e40af' } },
+  { selector: 'node[state="queued"]',  style:{ 'background-color':'#f9fafb', 'border-width':1, 'border-color':'#9ca3af', 'color':'#4b5563' } },
+  { selector: 'node[state="error"]',   style:{ 'background-color':'#fef2f2', 'border-width':1.5, 'border-color':'#ef4444', 'color':'#991b1b' } },
+  { selector: 'node[opKind="parallel"]', style:{ 'background-color':'#f5f3ff', 'border-width':1.5, 'border-color':'#8b5cf6', 'color':'#5b21b6' } },
+  { selector: 'node[opKind="pipeline"]', style:{ 'background-color':'#eef6ff', 'border-width':1.5, 'border-color':'#3b82f6', 'color':'#1e40af' } },
+  { selector: 'node[opKind="loop"]',     style:{ 'background-color':'#fffbeb', 'border-width':1.5, 'border-color':'#f59e0b', 'color':'#92400e', 'border-style':'dashed' } },
+  { selector: 'node[opKind="workflow"]', style:{ 'background-color':'#f0fdfa', 'border-width':1.5, 'border-color':'#14b8a6', 'color':'#0f766e' } },
+  { selector: 'node[isolation="worktree"]', style:{ 'border-style':'dashed', 'border-width':2.5 } },
+  // compound op containers (parallel/pipeline/loop that actually hold children):
+  // label sits at top, box auto-expands to wrap its branches/stages.
+  { selector: 'node[kind="op"]:parent, node[kind="agent"]:parent', style:{
+      'background-opacity':0.18, 'text-valign':'top', 'text-halign':'center',
+      'text-margin-y':5, 'padding':'22px', 'font-size':13, 'font-weight':700,
+      'shape':'round-rectangle', 'width':'auto', 'height':'auto' } },
+  { selector: 'node:selected', style:{ 'border-width':2.5, 'border-color':'#6366f1', 'shadow-opacity': 0.1, 'shadow-blur': 12 } },
+  { selector: 'edge', style:{
+      'width':2, 'line-color':'#cbd5e1', 'target-arrow-color':'#cbd5e1',
+      'target-arrow-shape':'triangle', 'curve-style':'bezier', 'arrow-scale':1.2 } },
+  { selector: 'edge[kind="phase"]', style:{ 'line-color':'#9ca3af', 'line-style':'dashed',
+      'target-arrow-color':'#9ca3af', 'width':2.5 } },
+  { selector: 'edge[kind="pipeline"]', style:{ 'line-color':'#3b82f6', 'target-arrow-color':'#3b82f6', 'width':2.5 } },
+  { selector: 'edge[kind="seq"]', style:{ 'line-color':'#cbd5e1', 'target-arrow-color':'#cbd5e1' } },
+];
+
+// orchestration shape → accent color (matches op-kind palette)
+
+let elkReady = false;
+function initCy() {
+  if (typeof cytoscapeElk !== 'undefined' && typeof ELK !== 'undefined') {
+    try { cytoscape.use(cytoscapeElk); elkReady = true; }
+    catch (e) { console.warn('cytoscape-elk registration failed:', e); }
+  } else {
+    console.warn('ELK layout unavailable (CDN blocked?) — falling back to fcose/cose. Nodes still render.');
+  }
+  cy = cytoscape({
+    container: $('#cy'),
+    style: cyStyle,
+    wheelSensitivity: 0.2,
+    minZoom: 0.05, maxZoom: 3,
+  });
+  cy.on('tap', 'node', e => showDetail(e.target));
+  cy.on('tap', e => { if (e.target === cy) clearDetail(); });
+}
+
+function layout(fit = true) {
+  // Prefer ELK (clean layered compound layout). If it isn't loaded — e.g. the
+  // CDN is blocked — fall back to a built-in compound-aware layout so the graph
+  // still renders instead of piling every node at (0,0).
+  //
+  // The two views need different ELK strategies:
+  //  • Gate preview (static DAG) = a small, *deeply nested* compound tree (phase ▸
+  //    parallel/pipeline/loop ▸ agent). Without `hierarchyHandling: INCLUDE_CHILDREN`
+  //    cytoscape-elk lays out each compound independently and stacks the phase
+  //    boxes on top of each other (the "everything crammed together" bug). The
+  //    flag tells ELK to position the whole hierarchy in one pass; the phase
+  //    edge then orders the phases left-to-right with a clear gap.
+  //  • Runs = *flat*: dozens of agents directly under each phase. There we want
+  //    `wrapping` to pack them into a grid — INCLUDE_CHILDREN defeats wrapping
+  //    and collapses them into one tall column, so the run view keeps the flat
+  //    layered layout.
+  let opts;
+  if (!elkReady) {
+    opts = { name:'cose', nodeDimensionsIncludeLabels:true, fit:true, padding:40, animate:false };
+  } else {
+    opts = {
+      name: 'elk', nodeDimensionsIncludeLabels: true, fit: true, padding: 40,
+      elk: {
+        algorithm: 'layered',
+        'elk.direction': 'RIGHT',
+        'elk.spacing.nodeNode': 18,
+        'elk.layered.spacing.nodeNodeBetweenLayers': 70,
+        'elk.padding': '[top=44,left=40,bottom=40,right=40]',
+        'elk.aspectRatio': '1.7',
+        'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
+        'elk.layered.layering.strategy': 'NETWORK_SIMPLEX',
+        // wrap big groups of unconnected siblings instead of one long column
+        'elk.layered.wrapping.strategy': 'MULTI_EDGE',
+        'elk.layered.wrapping.additionalEdgeSpacing': '20'
+      },
+      animate: true, animationDuration: 300
+    };
+  }
+  opts.fit = fit;   // live incremental updates pass fit=false to keep the camera still
+  try {
+    cy.layout(opts).run();
+  } catch (e) {
+    console.warn('layout failed, using grid:', e);
+    cy.layout({ name: 'grid', fit, padding: 40 }).run();
+  }
+}
+
+// ---- data loading ----
+async function loadList(tab) {
+  try {
+    const data = await (await fetch('/api/runs')).json();
+    listCache.runs = data;
+    renderList();
+  } catch (e) {
+    $('#list').innerHTML = `<div class="empty">failed to load: ${e}</div>`;
+  }
+}
+
+function renderList() {
+  const q = $('#search').value.toLowerCase();
+  let data = listCache.runs || [];
+  if (!data.length) {
+    $('#list').innerHTML = '<div class="empty">No runs found.</div>';
+    return;
+  }
+  data = data.filter(d => {
+    const hay = ((d.workflow_name||'')+' '+(d.project||'')).toLowerCase();
+    return hay.includes(q);
+  });
+  const sf = $('#statussel').value;
+  if (sf) data = data.filter(d => sf==='failed' ? (d.status==='failed'||d.status==='error')
+    : sf==='running' ? (d.status==='running'||d.status==='in_progress') : d.status===sf);
+  const sort = $('#sortsel').value;
+  const key = { tokens:'total_tokens', duration:'duration_ms', agents:'agent_count' }[sort];
+  if (key) data = data.slice().sort((a,b)=>(b[key]||0)-(a[key]||0));
+  else data = data.slice().sort((a,b)=>String(b.timestamp||'').localeCompare(String(a.timestamp||'')));
+  const rows = data.map(d => {
+    const id = d.run_id;
+    return `<div class="item ${id===currentId?'active':''}" data-id="${id}">
+      <div class="name">${esc(d.workflow_name)}</div>
+      <div class="meta">
+        <span class="status-${d.status}">${d.status}</span>
+        <span class="pill">${d.agent_count} agents</span>
+        <span class="pill">${fmtTokens(d.total_tokens)} tok</span>
+        <span class="pill">${fmtDur(d.duration_ms)}</span>
+      </div>
+      <div class="meta"><span>${esc(d.project||'')}</span><span>${fmtAgo(d.timestamp)}</span></div>
+    </div>`;
+  });
+  $('#list').innerHTML = rows.join('') || '<div class="empty">no matches</div>';
+  $('#list').querySelectorAll('.item').forEach(el =>
+    el.onclick = () => selectItem(el.dataset.id));
+}
+
+async function selectItem(id) {
+  currentId = id; currentKind = currentTab;
+  renderList();
+  await loadGraph();
+}
+
+async function loadGraph() {
+  const url = `/api/runs/${currentId}`;
+  let g;
+  try { g = await (await fetch(url)).json(); }
+  catch (e) { return; }
+  renderGraph(g);
+}
+
+// Clamp a node's on-graph label to one short line; the full text stays in
+// `fullLabel` for the detail panel. Phases keep their (short) titles intact.
+function nodeLabel(n) {
+  if (n.kind === 'phase') return n.label;
+  const one = (n.label || '').replace(/\s+/g, ' ').trim();
+  return one.length > 30 ? one.slice(0, 29) + '…' : one;
+}
+
+function renderGraph(g) {
+  lastGraph = g;
+  const els = [];
+  for (const n of g.nodes) {
+    els.push({ data: {
+      id: n.id, label: nodeLabel(n), fullLabel: n.label, kind: n.kind,
+      parent: n.parent || undefined, state: n.state || undefined,
+      opKind: (n.data && n.data.opKind) || undefined,
+      isolation: (n.data && n.data.isolation) || undefined,
+      payload: n.data || {},
+    }});
+  }
+  for (const e of g.edges) {
+    els.push({ data: { id: e.id, source: e.source, target: e.target, kind: e.kind } });
+  }
+  cy.elements().remove();
+  cy.add(els);
+  const empty = $('#emptyState');
+  if (g.nodes.length === 0) {
+    const why = (g.meta.status === 'failed') ? 'run failed before any agent started' : 'no agents recorded for this run';
+    empty.textContent = '— ' + why + ' —';
+    empty.style.display = 'flex';
+  } else {
+    empty.style.display = 'none';
+  }
+  layout();
+  setTimeout(() => cy.fit(undefined, 40), 350); // wait for animation
+  // header
+  const m = g.meta;
+  const live = (m.status === 'running' || m.status === 'in_progress') ? '<span class="live"></span>' : '';
+  $('#title').innerHTML = esc(m.title) + live;
+  const bits = [];
+  if (m.status) bits.push(`<span class="status-${m.status}">${m.status}</span>`);
+  if (m.agent_count != null) bits.push(`${m.agent_count} agents`);
+  if (m.total_tokens != null) bits.push(`<span class="hbtn" id="bd-link" title="token usage breakdown">${fmtTokens(m.total_tokens)} tokens</span>`);
+  if (m.total_tool_calls != null) bits.push(`${m.total_tool_calls} tool calls`);
+  if (m.duration_ms != null) bits.push(fmtDur(m.duration_ms));
+  if (m.timestamp) bits.push(fmtAgo(m.timestamp));
+  if (m.error_count) bits.push(`<span class="hbtn err" id="err-link">⚠ ${m.error_count} error${m.error_count>1?'s':''}</span>`);
+  if (m.result) bits.push(`<span class="hbtn" id="res-link">▣ result</span>`);
+  if (m.script) bits.push(`<span class="hbtn" id="scr-link">‹/› script</span>`);
+  if (m.logs && m.logs.length) bits.push(`<span class="hbtn" id="logs-link">▤ logs · ${m.logs.length}</span>`);
+  currentResult = m.result || null;
+  $('#subtitle').innerHTML = bits.join('&ensp;&ensp;·&ensp;&ensp;') + (m.description ? `<br><span style="color:var(--muted)">${esc(trunc(m.description,160))}</span>` : '');
+  const bind = (id, fn) => { const el = $('#'+id); if (el) el.onclick = fn; };
+  bind('bd-link', showBreakdown);
+  bind('err-link', jumpToError);
+  bind('res-link', () => showModalResult({ title:'workflow result', text: currentResult||'' }));
+  bind('scr-link', () => showModal('orchestration script', m.script||''));
+  bind('logs-link', () => showModal('logs', (m.logs||[]).map((l,i)=>`${String(i+1).padStart(2,' ')}  ${l}`).join('\n')));
+  // logs drawer
+  renderLogs(m.logs || []);
+  // view switcher only for runs (timeline/grid need runtime data)
+  $('#viewswitch').style.display = currentTab === 'runs' ? 'flex' : 'none';
+  if (currentTab !== 'runs' && graphView !== 'graph') setView('graph');
+  if (graphView === 'timeline') renderTimeline();
+}
+
+// ---- logs drawer ----
+function renderLogs(logs){ /* logs shown via modal when user clicks ▤ logs link */ }
+
+// ---- token usage breakdown (by model / by phase) ----
+function showBreakdown(){
+  const m = lastGraph && lastGraph.meta; if (!m) return;
+  const tbl = (title, rows, cols) => {
+    if (!rows || !rows.length) return '';
+    const max = Math.max(...rows.map(r=>r.tokens||0), 1);
+    const cg = cols.map(c => `<col class="${c.bar?'c-bar':c.num?'c-num':'c-name'}">`).join('');
+    let h = `<h4 style="margin:18px 0 4px">${title}</h4><table class="bd"><colgroup>${cg}</colgroup><tr>${cols.map(c=>`<th class="${c.num||c.bar?'num':''}">${c.h}</th>`).join('')}</tr>`;
+    for (const r of rows) {
+      h += '<tr>' + cols.map(c => {
+        if (c.bar) return `<td class="num barcell"><span class="barfill" style="width:${100*(r.tokens||0)/max}%"></span><span>${fmtTokens(r.tokens||0)}</span></td>`;
+        const v = c.fmt ? c.fmt(r[c.k]) : r[c.k];
+        return `<td class="${c.num?'num':''}">${esc(String(v))}</td>`;
+      }).join('') + '</tr>';
+    }
+    return h + '</table>';
+  };
+  let body = tbl('by model', m.by_model, [
+    {h:'model', k:'model'}, {h:'agents', k:'agents', num:true},
+    {h:'tokens', bar:true}]);
+  body += tbl('by phase', m.by_phase, [
+    {h:'phase', k:'phase'}, {h:'agents', k:'agents', num:true},
+    {h:'tokens', bar:true},
+    {h:'duration', k:'duration_ms', num:true, fmt:fmtDur}]);
+  showModalHTML('token usage breakdown', body);
+}
+function jumpToError(){
+  setView('graph');
+  const errs = cy.nodes('[state="error"]');
+  if (!errs.length) return;
+  cy.animate({ fit: { eles: errs, padding: 80 } }, { duration: 300 });
+  errs[0].select(); showDetail(errs[0]);
+}
+
+// ---- detail panel ----
+function showDetail(node) {
+  const d = node.data();
+  const p = d.payload || {};
+  detailTexts = {};
+  let dtN = 0;
+  // an expandable text block: scrollable preview + "⤢ expand" → full-screen modal.
+  // For an agent's prompt/result the modal fetches the FULL text from the agent
+  // transcript (the inline preview is only ~400 chars).
+  const block = (label, text, opts) => {
+    opts = opts || {};
+    const key = 'dt' + (dtN++);
+    detailTexts[key] = {
+      title: label, text: String(text), field: opts.field,
+      agentId: currentTab === 'runs' ? p.agentId : null, danger: opts.danger, wfResult: opts.wfResult,
+    };
+    const style = opts.danger ? ' style="color:var(--error)"' : '';
+    const full = (opts.field && currentTab === 'runs' && p.agentId) || opts.wfResult;
+    const expandable = full ? ' ⤢ expand (full)' : ' ⤢ expand';
+    return `<div class="k">${label}<span class="expand" data-key="${key}">${expandable}</span></div>`
+         + `<pre class="clamp" data-key="${key}"${style}>${esc(String(text))}</pre>`;
+  };
+  let h = `<div id="close-detail" style="position:absolute;top:14px;right:14px;cursor:pointer;color:var(--muted);font-size:16px;line-height:1;">✕</div>`;
+  h += `<h3>${esc(d.fullLabel || d.label)}</h3>`;
+  if (d.state) h += `<span class="badge" style="background:${stateColor(d.state)};color:#ffffff">${d.state}</span>`;
+  if (d.opKind) h += `<span class="badge" style="background:#f5f3ff;color:#5b21b6;border:1px solid #8b5cf6">${d.opKind}</span>`;
+
+  const kv = (k,v) => v!=null && v!=='' ? `<div class="k">${k}</div><div class="v">${esc(String(v))}</div>` : '';
+  h += kv('model', p.model);
+  if (p.tokens!=null) h += kv('tokens', fmtTokens(p.tokens));
+  // real input/output split — filled async from the agent transcript (the journal
+  // only stores a combined `tokens`, so the split lives in the per-agent usage).
+  h += `<div id="io-tok"></div>`;
+  if (p.toolCalls!=null) h += kv('tool calls', p.toolCalls);
+  if (p.durationMs!=null) h += kv('duration', fmtDur(p.durationMs));
+  if (p.attempt!=null) h += kv('attempt', p.attempt);
+  h += kv('agent id', p.agentId);
+  if (p.fanout) h += kv('fan-out', '×'+p.fanout);
+  if (p.runtimeCount) h += kv('runtime agents', '×'+p.runtimeCount);
+  if (p.sourceExpr) h += kv('items / source', p.sourceExpr);
+  if (p.schema) h += kv('output schema', p.schema);
+  if (p.effort) h += kv('effort', p.effort);
+  if (p.agentType) h += kv('agent type', p.agentType);
+  if (p.isolation) h += kv('isolation', p.isolation);
+  if (p.detail) h += kv('detail', p.detail);
+  if (p.source) h += block('phase code (plain JS, no model)', p.source);
+  if (p.promptPreview) h += block('prompt', p.promptPreview, {field:'prompt'});
+  if (p.resultPreview) {
+    // the workflow-result node fetches its full value on expand (it can be large)
+    h += d.kind === 'result' ? block('workflow result', p.resultPreview, {wfResult:true})
+                             : block('result', p.resultPreview, {field:'result'});
+  }
+  if (p.error) h += block('error', p.error, {danger:true});
+  // real execution flow (the full tool-call sequence this agent ran), fetched
+  // from its transcript — replaces the near-useless single "last tool".
+  if (currentTab === 'runs' && p.agentId) {
+    h += `<div class="k">execution flow</div><div id="flow-slot" class="flow">loading…</div>`;
+  }
+  $('#detail').innerHTML = h;
+  const openKey = key => {
+    const t = detailTexts[key]; if (!t) return;
+    if (t.wfResult) showModalResult(t);
+    else if (t.agentId && (t.field === 'prompt' || t.field === 'result')) showModalAgent(t);
+    else showModal(t.title, t.text);
+  };
+  $('#detail').querySelectorAll('.expand').forEach(el => el.onclick = () => openKey(el.dataset.key));
+  $('#detail').querySelectorAll('pre.clamp').forEach(el => el.onclick = () => openKey(el.dataset.key));
+  $('#detail').classList.add('active');
+  if (currentTab === 'runs' && p.agentId) loadFlow(currentId, p.agentId);
+  $('#close-detail').onclick = clearDetail;
+  setTimeout(() => cy.resize(), 0);
+}
+function clearDetail(){
+  $('#detail').classList.remove('active');
+  cy.elements().unselect();
+  setTimeout(() => cy.resize(), 0);
+}
+
+// ---- full-screen text viewer (prompt / result / etc.) ----
+let modalText = '';
+function highlightJson(text) {
+  const t = text.trim();
+  let parsed;
+  try { parsed = JSON.parse(t); } catch(e) { return null; }
+  const pretty = JSON.stringify(parsed, null, 2);
+  return pretty.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/("(?:[^"\\]|\\.)*")(\s*:)/g, '<span class="jk">$1</span><span class="jp">$2</span>')
+    .replace(/:\s*("(?:[^"\\]|\\.)*")/g, (m,s) => m.replace(s, `<span class="js">${s}</span>`))
+    .replace(/:\s*(-?\d+\.?\d*(?:[eE][+-]?\d+)?)\b/g, (m,n) => m.replace(n, `<span class="jn">${n}</span>`))
+    .replace(/:\s*(true|false|null)\b/g, (m,b) => m.replace(b, `<span class="jb">${b}</span>`))
+    .replace(/([{}\[\],])/g, '<span class="jp">$1</span>');
+}
+function showModal(title, text){
+  modalText = String(text);
+  const b = $('#modal-body');
+  b.style.whiteSpace = 'pre-wrap'; b.style.fontFamily = 'ui-monospace,SFMono-Regular,Menlo,monospace';
+  $('#modal-title').textContent = title;
+  const hl = highlightJson(modalText);
+  if (hl) { b.innerHTML = hl; } else { b.textContent = modalText; }
+  $('#modal').classList.add('active');
+}
+// tool-step modal: INPUT and RESULT as two SEPARATE labelled panels (not one blob)
+function showModalSplit(title, input, result){
+  modalText = `INPUT:\n${input}` + (result != null ? `\n\n=== RESULT ===\n${result}` : '');
+  const b = $('#modal-body');
+  b.style.whiteSpace = 'normal'; b.style.fontFamily = 'inherit';
+  $('#modal-title').textContent = title;
+  const renderPre = s => { const hl = highlightJson(String(s)); return hl || esc(String(s)); };
+  let h = `<div class="msec"><div class="msec-h">▸ INPUT</div><pre class="msec-pre">${renderPre(input)}</pre></div>`;
+  if (result != null) h += `<div class="msec"><div class="msec-h">↩ RESULT</div><pre class="msec-pre">${renderPre(result)}</pre></div>`;
+  b.innerHTML = h;
+  $('#modal').classList.add('active');
+}
+// HTML-bodied modal (tables, breakdowns). Not copyable as text.
+function showModalHTML(title, html){
+  modalText = '';
+  const b = $('#modal-body');
+  b.style.whiteSpace = 'normal'; b.style.fontFamily = 'inherit';
+  $('#modal-title').textContent = title;
+  b.innerHTML = html;
+  $('#modal').classList.add('active');
+}
+// open the modal for an agent prompt/result, fetching the FULL transcript text
+// (inline preview is only ~400 chars). Falls back to the preview if unavailable.
+async function showModalAgent(t){
+  showModal(t.title, t.text + '\n\n… loading full transcript …');
+  try {
+    const d = await (await fetch(`/api/runs/${encodeURIComponent(currentId)}/agent/${encodeURIComponent(t.agentId)}`)).json();
+    const full = t.field === 'prompt' ? d.prompt : d.result;
+    if (full && full.length) { modalText = full; $('#modal-body').textContent = full; }
+    else { modalText = t.text; $('#modal-body').textContent = t.text + '\n\n(no fuller transcript stored for this agent)'; }
+  } catch (e) {
+    modalText = t.text; $('#modal-body').textContent = t.text + '\n\n(could not load full transcript)';
+  }
+}
+// load + render an agent's real execution flow (ordered tool-call sequence)
+async function loadFlow(runId, agentId){
+  const slot = $('#flow-slot');
+  if (!slot) return;
+  try {
+    const d = await (await fetch(`/api/runs/${encodeURIComponent(runId)}/agent/${encodeURIComponent(agentId)}`)).json();
+    if (!slot.isConnected) return; // user selected another node meanwhile
+    // real input/output token split (from the transcript's per-turn usage)
+    const io = $('#io-tok');
+    if (io && (d.input_tokens != null || d.output_tokens != null)) {
+      io.innerHTML = `<div class="k">input / output tokens</div>`
+        + `<div class="v">↓ ${fmtTokens(d.input_tokens||0)} in&ensp;·&ensp;↑ ${fmtTokens(d.output_tokens||0)} out</div>`;
+    }
+    const steps = d.steps || [];
+    if (!steps.length) { slot.textContent = '(no recorded steps)'; return; }
+    slot.innerHTML = steps.map((s, i) => {
+      const isText = s.kind === 'text';
+      const tool = isText ? '<span class="step-think">💭 reasoning</span>' : `<span class="step-tool">${esc(s.name)}</span>`;
+      return `<div class="step${isText ? ' step-textrow' : ''}" data-i="${i}">`
+        + `<span class="step-n">${i+1}</span>`
+        + tool
+        + (s.detail ? `<span class="step-detail">${esc(s.detail)}</span>` : '')
+        + (s.result != null ? `<span class="step-has-result">↩ result</span>` : '')
+        + `</div>`;
+    }).join('');
+    // clicking a step shows the full context: reasoning text, or tool input + its result
+    slot.querySelectorAll('.step').forEach(el => el.onclick = () => {
+      const s = steps[+el.dataset.i];
+      if (!s) return;
+      if (s.kind === 'text') { showModal('agent reasoning', s.full || s.detail); return; }
+      showModalSplit(s.name, s.full || s.detail || '(none)', s.result != null ? s.result : null);
+    });
+  } catch (e) {
+    if (slot.isConnected) slot.textContent = '(could not load execution flow)';
+  }
+}
+// open the workflow's FULL return value (fetched on demand — can be large)
+async function showModalResult(t){
+  showModal(t.title, t.text + '\n\n… loading full result …');
+  try {
+    const d = await (await fetch(`/api/runs/${encodeURIComponent(currentId)}/result`)).json();
+    if (d.result && d.result.length) { modalText = d.result; $('#modal-body').textContent = d.result; }
+    else { modalText = t.text; $('#modal-body').textContent = t.text; }
+  } catch (e) {
+    modalText = t.text; $('#modal-body').textContent = t.text + '\n\n(could not load full result)';
+  }
+}
+function closeModal(){ $('#modal').classList.remove('active'); }
+$('#modal-close').onclick = closeModal;
+$('#modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
+$('#modal-copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(modalText); $('#modal-copy').textContent = 'copied'; setTimeout(()=>$('#modal-copy').textContent='copy', 1200); }
+  catch (_) {}
+};
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+// ---- view switching (Graph / Timeline / Grid) ----
+function setView(v){
+  graphView = v;
+  document.querySelectorAll('#viewswitch button').forEach(b => b.classList.toggle('active', b.dataset.view===v));
+  $('#cy').style.display = v==='graph' ? '' : 'none';
+  $('#legend').style.display = (v==='graph' && currentTab==='runs') ? '' : 'none';
+  $('#timeline').classList.toggle('active', v==='timeline');
+  if (v==='graph') { setTimeout(()=>cy.resize(),0); }
+  else if (v==='timeline') renderTimeline();
+}
+
+// push a scrollable panel below the (variable-height) topbar so its content
+// never overlaps the title/description.
+function clearTopbar(el){ el.style.paddingTop = ($('#topbar').offsetHeight + 16) + 'px'; }
+
+// Gantt: each agent as a bar positioned by startedAt..(+durationMs), grouped by phase.
+function renderTimeline(){
+  const el = $('#timeline');
+  clearTopbar(el);
+  if (!lastGraph) { el.innerHTML = '<div class="empty">no run loaded</div>'; return; }
+  const agents = lastGraph.nodes.filter(n => n.kind==='agent' && n.data)
+    .map(n => ({ label:n.label, phase:(n.data.phaseTitle)||'—', state:n.state,
+                 start:n.data.startedAt, dur:n.data.durationMs||0, model:n.data.model,
+                 tokens:n.data.tokens, id:n.data.agentId }))
+    .filter(a => a.start != null);
+  if (!agents.length) { el.innerHTML = '<div class="empty">no per-agent timing recorded for this run</div>'; return; }
+  const t0 = Math.min(...agents.map(a=>a.start));
+  const t1 = Math.max(...agents.map(a=>a.start + (a.dur||0)));
+  const span = Math.max(t1 - t0, 1);
+  const x = t => 100*(t - t0)/span;
+  const groups = {};
+  for (const a of agents){ (groups[a.phase] = groups[a.phase] || []).push(a); }
+  // order phase lanes by when each phase first started, not by node-array order —
+  // otherwise a 1:1 phase (e.g. Synthesize) that sits early in the node list shows
+  // up at the top of the gantt despite running last.
+  const order = Object.keys(groups)
+    .sort((p,q) => Math.min(...groups[p].map(a=>a.start)) - Math.min(...groups[q].map(a=>a.start)));
+  const col = s => ({done:'#10b981',running:'#3b82f6',queued:'#9ca3af',error:'#ef4444'}[s]||'#9ca3af');
+  let axis = '<div class="gantt-axis">';
+  for (let i=0;i<=5;i++){ axis += `<span style="left:${i*20}%">${fmtDur(span*i/5)}</span>`; }
+  axis += '</div>';
+  let h = `<div style="margin-bottom:8px;color:var(--muted);font-size:12px">${agents.length} agents · wall-clock ${fmtDur(span)} (bars = run intervals; reveals real concurrency & bottlenecks)</div>` + axis + '<div class="gantt">';
+  for (const ph of order){
+    h += `<div class="phase-head">${esc(ph)}</div>`;
+    groups[ph].sort((a,b)=>a.start-b.start);
+    for (const a of groups[ph]){
+      const w = Math.max(x(a.start+a.dur)-x(a.start), 0.4);
+      h += `<div class="lane"><div class="ll" title="${esc(a.label)}">${esc(a.label)}</div>`
+        + `<div class="lt"><div class="bar" style="left:${x(a.start)}%;width:${w}%;background:${col(a.state)}" `
+        + `data-id="${esc(a.id||'')}" title="${esc(a.label)} · ${fmtDur(a.dur)} · ${fmtTokens(a.tokens||0)} tok · ${esc(a.model||'')}"></div></div></div>`;
+    }
+  }
+  h += '</div>';
+  el.innerHTML = h;
+  el.querySelectorAll('.bar').forEach(b => b.onclick = () => {
+    const id = b.dataset.id; if(!id) return;
+    const node = cy.nodes().filter(n => (n.data('payload')||{}).agentId === id);
+    if (node.length){ setView('graph'); node[0].select(); showDetail(node[0]); }
+  });
+}
+
+async function loadGraphPreservePositions(savedPos) {
+  const url = `/api/runs/${currentId}`;
+  let g; try { g = await (await fetch(url)).json(); } catch(e){ return; }
+  updateGraphLive(g);
+}
+
+// Apply a fresh graph to cytoscape WITHOUT the full remove/add + refit that
+// renderGraph does — that wholesale rebuild is what made the canvas flash on
+// every poll. Here we diff: update existing nodes' state/label in place (no
+// layout, no flash), add only genuinely new elements, remove vanished ones, and
+// re-run layout (camera fixed) ONLY when the structure actually changed. A node
+// merely turning green is a data update → no layout → no flicker.
+function updateGraphLive(g) {
+  const ids = new Set([...g.nodes.map(n => n.id), ...g.edges.map(e => e.id)]);
+  let structural = false;
+  cy.batch(() => {
+    cy.elements().forEach(el => { if (!ids.has(el.id())) { el.remove(); structural = true; } });
+    const newNodes = [];
+    for (const n of g.nodes) {
+      const el = cy.getElementById(n.id);
+      if (el.nonempty()) {
+        if (el.data('state') !== (n.state || undefined)) el.data('state', n.state || undefined);
+        const lbl = nodeLabel(n);
+        if (el.data('label') !== lbl) el.data('label', lbl);
+        el.data('fullLabel', n.label);
+        el.data('payload', n.data || {});
+      } else {
+        newNodes.push({ data: {
+          id: n.id, label: nodeLabel(n), fullLabel: n.label, kind: n.kind,
+          parent: n.parent || undefined, state: n.state || undefined,
+          opKind: (n.data && n.data.opKind) || undefined,
+          isolation: (n.data && n.data.isolation) || undefined,
+          payload: n.data || {},
+        }});
+      }
+    }
+    if (newNodes.length) { cy.add(newNodes); structural = true; }   // batch resolves parents
+    const newEdges = g.edges.filter(e => cy.getElementById(e.id).empty())
+      .map(e => ({ data: { id: e.id, source: e.source, target: e.target, kind: e.kind } }));
+    if (newEdges.length) { cy.add(newEdges); structural = true; }
+  });
+  if (structural) layout(false);   // keep camera put; no whole-canvas flash
+  const m = g.meta;
+  const live = (m.status === 'running' || m.status === 'in_progress') ? '<span class="live"></span>' : '';
+  $('#title').innerHTML = esc(m.title) + live;
+  lastGraph = g;
+  renderLogs(m.logs || []);
+  if (graphView === 'timeline') renderTimeline();
+}
+
+// ---- helpers ----
+function esc(s){ return (s==null?'':String(s)).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function trunc(s,n){ s=String(s||''); return s.length>n? s.slice(0,n)+'…':s; }
+function fmtTokens(t){ t=+t||0; return t>=1e6?(t/1e6).toFixed(2)+'M':t>=1e3?(t/1e3).toFixed(1)+'k':t; }
+function fmtDur(ms){ ms=+ms||0; const s=ms/1000; if(s<60)return s.toFixed(0)+'s'; const m=s/60; if(m<60)return m.toFixed(1)+'m'; return (m/60).toFixed(1)+'h'; }
+function fmtAgo(ts){ if(!ts) return ''; const d=Date.parse(ts); if(isNaN(d)) return ''; const s=(Date.now()-d)/1000;
+  if(s<60)return Math.round(s)+'s ago'; const m=s/60; if(m<60)return Math.round(m)+'m ago';
+  const h=m/60; if(h<24)return Math.round(h)+'h ago'; return Math.round(h/24)+'d ago'; }
+function stateColor(s){ return ({done:'#10b981',running:'#3b82f6',queued:'#9ca3af',error:'#ef4444'}[s])||'#9ca3af'; }
+
+function applyTabChrome() {
+  $('#legend').style.display = graphView==='graph' ? '' : 'none';
+  $('#runctrl').style.display = 'flex';
+  $('#viewswitch').style.display = 'flex';
+  $('#cy').style.display = graphView==='graph' ? '' : 'none';
+}
+
+// ---- wire up ----
+$('#search').oninput = renderList;
+$('#sortsel').onchange = renderList;
+$('#statussel').onchange = renderList;
+// view switcher
+document.querySelectorAll('#viewswitch button').forEach(b => b.onclick = () => setView(b.dataset.view));
+
+// ---- approval gate (human-in-the-loop on Workflow PreToolUse) ----
+// A hook opens a gate when a Workflow is about to run, then blocks polling the
+// server for our decision. We poll for pending gates, show the planned DAG +
+// editable script, and POST back approve / edit / reject.
+let activeGateId = null;
+let gateBusy = false;
+
+async function pollGates() {
+  if (activeGateId) return;            // already showing one; resolve it first
+  let list;
+  try { list = await (await fetch('/api/gates')).json(); } catch (e) { return; }
+  if (Array.isArray(list) && list.length) openGate(list[0].id);
+}
+
+async function openGate(id) {
+  if (activeGateId === id) return;
+  let g;
+  try { g = await (await fetch(`/api/gate/item/${encodeURIComponent(id)}`)).json(); }
+  catch (e) { return; }
+  if (!g || !g.graph) return;
+  activeGateId = id;
+  renderGraph(g.graph);                // show the planned DAG in the main canvas
+  $('#title').innerHTML = esc((g.graph.meta && g.graph.meta.title) || 'workflow') +
+    ' <span class="live" style="background:#f59e0b"></span>';
+  $('#gate-script').value = g.script || '';
+  $('#gate').classList.add('active');
+}
+
+async function decideGate(decision, extra) {
+  if (!activeGateId || gateBusy) return;
+  gateBusy = true;
+  const body = { id: activeGateId, decision, ...extra };
+  try { await fetch('/api/gate/decide', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(body) }); }
+  catch (e) { gateBusy = false; return; }
+  $('#gate').classList.remove('active');
+  activeGateId = null;
+  gateBusy = false;
+}
+
+$('#gate-approve').onclick = () => decideGate('approve', {});
+$('#gate-edit').onclick   = () => decideGate('edit', { script: $('#gate-script').value });
+$('#gate-reject').onclick = () => {
+  const reason = prompt('Rejection reason (passed to Claude as the deny feedback so it can rewrite the script):', '');
+  if (reason === null) return;         // cancelled
+  decideGate('reject', { reason });
+};
+$('#gate-dismiss').onclick = () => { $('#gate').classList.remove('active'); activeGateId = null; };
+
+setInterval(pollGates, 1500);
+
+
+// ---- live runs: auto-focus newly started workflows + animate running ones ----
+// This is what makes a workflow "show up" the instant Claude starts it: we poll
+// the runs list, and when a run we haven't seen flips to running, jump to it.
+let seenRunning = new Set();
+let liveSeeded = false;
+let openRunWasRunning = false;   // did the open run show as running last tick?
+function activateTab(name) {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x.dataset.tab===name));
+  currentTab = name; applyTabChrome();
+}
+async function pollRunsLive() {
+  let runs;
+  try { runs = await (await fetch('/api/runs')).json(); } catch (e) { return; }
+  listCache.runs = runs;
+  if (currentTab === 'runs') renderList();
+  const running = runs.filter(r => r.status === 'running');
+  if (!liveSeeded) { running.forEach(r => seenRunning.add(r.run_id)); liveSeeded = true; }
+  else {
+    for (const r of running) if (!seenRunning.has(r.run_id)) {
+      seenRunning.add(r.run_id);
+      activateTab('runs'); renderList(); selectItem(r.run_id);   // auto-jump
+    }
+  }
+  // Keep the open running run animating. Also refresh ONE more time the tick after
+  // it stops running, so the last node(s) pick up their terminal "done" state — by
+  // then the final journal exists. Without this, the last cross-phase node (e.g. a
+  // Summarize that ran after everything else) stays un-greened.
+  const curRunning = !!(currentId && running.some(r => r.run_id === currentId));
+  if (currentTab === 'runs' && currentId && (curRunning || openRunWasRunning)) {
+    const pos = cy.elements().map(e => ({ id:e.id(), pos:e.position() }));
+    loadGraphPreservePositions(pos);
+  }
+  openRunWasRunning = curRunning;
+}
+setInterval(pollRunsLive, 1500);
+
+// ---- deep links ----
+//   /#run/<id>  → open that run (used by --open-on-run)
+async function applyDeepLink() {
+  const hash = location.hash || '';
+  let m;
+  if ((m = hash.match(/^#run\/(.+)$/))) {
+    activateTab('runs'); renderList(); selectItem(decodeURIComponent(m[1]));
+  }
+}
+window.addEventListener('hashchange', applyDeepLink);
+
+initCy();
+applyTabChrome();
+loadList('runs');
+applyDeepLink();
+</script>
+</body>
+</html>

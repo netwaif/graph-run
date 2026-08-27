@@ -1,0 +1,23 @@
+{
+  "installed": [
+    {
+      "pluginId": "graph-run@graph-run",
+      "name": "graph-run",
+      "marketplaceName": "graph-run",
+      "version": "0.3.1",
+      "installed": true,
+      "enabled": true,
+      "source": {
+        "source": "local",
+        "path": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/plugins/graph-run"
+      },
+      "marketplaceSource": {
+        "sourceType": "local",
+        "source": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824"
+      },
+      "installPolicy": "AVAILABLE",
+      "authPolicy": "ON_INSTALL"
+    }
+  ],
+  "available": []
+}

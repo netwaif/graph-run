@@ -1,0 +1,11 @@
+CodexChild Run gr_20260824172706360_5b730fd4
+NODE	TASK	ROLE	MODEL_REQ	EFFORT_REQ	MODEL_OBS	EFFORT_OBS	OBS_STATUS	STATUS	ELAPSED
+node-0001	Read-only provider smoke	mechanical	gpt-5.6-luna	low	-	-	requested_not_verified	queued	0ms
+node-0001	Read-only provider smoke	mechanical	gpt-5.6-luna	low	-	-	requested_not_verified	running	1ms
+node-0001	Read-only provider smoke	mechanical	gpt-5.6-luna	low	-	-	requested_not_verified	running	471ms
+node-0001	Read-only provider smoke	mechanical	gpt-5.6-luna	low	-	-	requested_not_verified	running	472ms
+node-0001	Read-only provider smoke	mechanical	gpt-5.6-luna	low	-	-	requested_not_verified	running	806ms
+node-0001	Read-only provider smoke	mechanical	gpt-5.6-luna	low	-	-	requested_not_verified	running	1965ms
+node-0001	Read-only provider smoke	mechanical	gpt-5.6-luna	low	-	-	requested_not_verified	running	3271ms
+node-0001	Read-only provider smoke	mechanical	gpt-5.6-luna	low	-	-	requested_not_verified	running	3343ms
+node-0001	Read-only provider smoke	mechanical	gpt-5.6-luna	low	-	-	requested_not_verified	done	3493ms
