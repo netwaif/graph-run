@@ -1,0 +1,3 @@
+{
+  "prompt": "Return one JSON object with exactly {\"marker\":\"CODEXCHILD_V031_R4_PROVIDER_SMOKE_OK\",\"pass\":true}. Do not use tools or modify files."
+}

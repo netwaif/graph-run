@@ -1,0 +1,49 @@
+{
+  "schema_version": "codexchild.v031-r4-precommit.v1",
+  "created_at": "2026-08-25T03:27:34Z",
+  "status": "PASS",
+  "staged_files": 15,
+  "staged_diff_sha256": "d5bc34967a927357b21b53c3ad5646f712a3612b539036dbe3cdb90b20f637f4",
+  "review_source_manifest_sha256": "7cf6e7308ad787543eb3e7fde4cfdab5f78adaad3d85eece84272f076d987746",
+  "review_manifest_mismatches": [],
+  "tests": {
+    "python": 81,
+    "node_blocks": "PASS",
+    "marker": "ALL TESTS PASS"
+  },
+  "syntax": {
+    "node_check": "PASS",
+    "python_compile": "PASS",
+    "git_diff_check": "PASS"
+  },
+  "static_scan": {
+    "credential_assignment": 0,
+    "private_key": 0,
+    "bearer": 0,
+    "shell_true": 0,
+    "os_system": 0,
+    "subprocess_shell_true": 0
+  },
+  "independent_review": {
+    "mechanism": "owner-selected file-backed MultiAgent plugin",
+    "gemini_route": "route_26298c76038f1923af15bae6",
+    "gemini_verdict": "PASS",
+    "grok_route": "route_da46a26b585df3f5985edeab",
+    "grok_verdict": "PASS",
+    "fanin_sha256": "e2c8220e9a3f7deae92f984bac768e16678611da58aa1da72a2658a0d0b3dfce"
+  },
+  "canonical_install": {
+    "status": "PASS",
+    "version": "0.3.1",
+    "source_cache_files": 16,
+    "runner_sha256": "10829d30b1b46406a69a9fe34c1bbe6085845cc762c17554a021649280d491ef",
+    "evidence_sha256": "b60311d57a50e3cecc16ac455b5bd41aa604c24c84ea9d17a07fa736e080d294"
+  },
+  "pocock_6": {
+    "status": "6_OF_6_PASS",
+    "evidence_sha256": "e17c3b1abd3bde85bef2f2bfcc31e6ef6cbac46f52ff1c880b76cdd950254286"
+  },
+  "reports_staged": false,
+  "raw_secret_recorded": false,
+  "commit_allowed": true
+}

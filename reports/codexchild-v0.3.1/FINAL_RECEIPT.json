@@ -1,0 +1,60 @@
+{
+  "schema_version": "codexchild.v031-final-receipt.v1",
+  "recorded_at": "2026-08-25T12:39:11+09:00",
+  "status": "CODEXCHILD_V031_COMMITTED_LOCAL_PUSH_PERMISSION_BLOCKED_COMPRESSION_READY",
+  "implementation_layer_final": true,
+  "compression_ready": true,
+  "parent_mission_status": "OPEN_RECOVERY_NOT_COMPLETE",
+  "parent_target_final_state_reached": false,
+  "repository": "netwaif/graph-run",
+  "branch": "codex/codex-native-runtime-20260824",
+  "base_commit": "fb6ac07cb0e4c36810b9a8c5476c6d58b700bb1b",
+  "commit": "7206d328c41c8e269dced55c69e66c13cc67574b",
+  "tree": "e05cd11de892cc8998b93e0a814af0ad7faa769d",
+  "tests": {
+    "python": 81,
+    "node_blocks": "PASS",
+    "post_commit": "ALL TESTS PASS",
+    "clean_archive": "PASS_39_FILES_15_OVERLAYS"
+  },
+  "multiagent": {
+    "status": "PASS_BOTH_NO_BLOCKING_GAPS",
+    "agy_route": "route_26298c76038f1923af15bae6",
+    "grok_route": "route_da46a26b585df3f5985edeab",
+    "fanin_sha256": "e2c8220e9a3f7deae92f984bac768e16678611da58aa1da72a2658a0d0b3dfce"
+  },
+  "canonical_install": {
+    "version": "0.3.1",
+    "installed": true,
+    "enabled": true,
+    "source_cache_parity": "PASS_16_OF_16",
+    "tree_sha256": "a40d1fbf9cb2cc398871237e41c06808d897dff2a855e5ec7f003d6d7c0c3d80",
+    "runner_sha256": "10829d30b1b46406a69a9fe34c1bbe6085845cc762c17554a021649280d491ef",
+    "first_run": "gr_20260825032401012_0c9f855f",
+    "resume_run": "gr_20260825032407535_21ad2f5a"
+  },
+  "github": {
+    "account": "Gforce10-design",
+    "pull": true,
+    "push": false,
+    "remote_branch_exists": false,
+    "pr_opened": false,
+    "fork_created": false,
+    "permission_packet_sha256": "cf2409a2a49739686bf3a3e054691bddff2e0a6b85c83df97772ec1bfddb70dc",
+    "maintainer_manifest_sha256": "21f4850de1debfe4b16c04f574d8db21664d02807b800c04a1687a5c28f59a44"
+  },
+  "compression": {
+    "packet_id": "GRAPH-RUN-CODEXCHILD-V031-COMPRESSION-20260825",
+    "packet_sha256": "6ca2096b438960c3b043997231e3225f336b766fbb47af1af18ff7997ca423fc",
+    "packet_bytes": 8792,
+    "alphavaults_page": "/home/sudol/alphavaults/wiki/control-tower/2026-08-25-codexchild-v031-compression.md",
+    "alphavaults_page_sha256": "6ca2096b438960c3b043997231e3225f336b766fbb47af1af18ff7997ca423fc",
+    "ingest": "PASS_CHANGED_1",
+    "query": "PASS_RANK_1_SCORE_45.88",
+    "lint": "LINT_ZERO_SCOPE_NOT_COUNTED",
+    "save_receipt_sha256": "b51cd08b8955099f75cbea2bc48af48d5471dd962034f4e407db184090f3aa7d"
+  },
+  "local_obsidian_raw_mirror": "DELIBERATE_EXCLUSION_NO_EXISTING_GRAPH_RUN_OR_CODEXCHILD_SOURCE_NOTE",
+  "raw_secret_recorded": false,
+  "next_parent_action": "RESUME_APPROVED_W0_W3_B0_B7_GRAPH_EXECUTION_WITH_CANONICAL_CODEXCHILD_0_3_1"
+}

@@ -1,0 +1,1742 @@
+From 7206d328c41c8e269dced55c69e66c13cc67574b Mon Sep 17 00:00:00 2001
+From: Gforce10_desighn <sudoli819@gmail.com>
+Date: Tue, 25 Aug 2026 12:28:04 +0900
+Subject: [PATCH 3/3] [verified] feat: harden CodexChild v0.3.1
+
+---
+ .claude-plugin/marketplace.json               |   2 +-
+ CHANGELOG.md                                  |   5 +
+ README.md                                     |   6 +-
+ plugins/graph-run/.claude-plugin/plugin.json  |   2 +-
+ plugins/graph-run/.codex-plugin/plugin.json   |   2 +-
+ plugins/graph-run/skills/graph-run/SKILL.md   |   4 +-
+ .../graph-run/references/state-contract.md    |  10 +-
+ .../skills/graph-run/references/tool-rules.md |   7 +-
+ .../graph-run/scripts/codex_model_plan.py     |  57 +-
+ .../skills/graph-run/scripts/codex_runner.mjs | 366 +++++++++-
+ tests/test_codex_model_plan.py                |  23 +-
+ tests/test_codex_runner.py                    | 114 +--
+ tests/test_codexchild_v031_repair.py          | 667 ++++++++++++++++++
+ tests/test_meta.py                            |   6 +
+ tests/test_references.py                      |   4 +
+ 15 files changed, 1173 insertions(+), 102 deletions(-)
+ create mode 100644 tests/test_codexchild_v031_repair.py
+
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index a1cf1b0..49ec6bb 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -6,7 +6,7 @@
+     {
+       "name": "graph-run",
+       "description": "Claude Code /graph-run 또는 Codex $graph-run으로 적합성 판정 → 설계 → 승인 → host-native 실행. Workflow와 Codex runner, 결정적 scaffold, resumable run-state 포함.",
+-      "version": "0.3.0",
++      "version": "0.3.1",
+       "source": "./plugins/graph-run",
+       "author": { "name": "netwaif" }
+     }
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index f4d3c16..e9cb98e 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,10 @@
+ # Changelog
+ 
++## 0.3.1 — 2026-08-25
++- model plan이 compiler/router/source-spec 실제 bytes와 node별 정규화 recommendation SHA를 검증하고 declared sources로 bounded replay한 semantic plan과 일치해야 하는 fail-closed provenance 계약으로 강화됨.
++- raw prompt와 같거나 이를 통째로 포함한 public label을 거부/redaction하고 invalid option error에서 caller 값을 echo하지 않아 stdout/result metadata까지 누출을 차단함.
++- 모든 `agent()` thenable을 동적 callback 발행과 다음 event-loop turn 기준의 stable quiescence까지 추적·정산하고 이후 발행을 latch함. 미소비 call과 처리되지 않은 비동기 callback 실패를 구조화된 run failure로 닫으며 terminal event를 마지막으로 유지하고 처리된 `parallel()` 슬롯의 `null` 의미는 보존함.
++
+ ## 0.3.0 — 2026-08-25
+ - `cross-vendor-model-effort-router` JSON을 immutable model plan으로 컴파일하는 `codex_model_plan.py` 추가.
+ - CodexChild node의 안전 task/role, requested/observed model·effort, stderr Live View 지원.
+diff --git a/README.md b/README.md
+index 9ea0453..3cf0cfa 100644
+--- a/README.md
++++ b/README.md
+@@ -2,6 +2,8 @@
+ 
+ Claude Code와 Codex용 그래프 엔지니어링 실행기. 한 스킬로 **적합성 판정 → 노드·에지·상태 설계 → 승인 → 호스트별 실행·재개**를 제공한다.
+ 
++현재 plugin release는 **0.3.1**이다.
++
+ ## 요구 사항
+ Python 3 (`scripts/scaffold.py`) · Node 22 이상 (`check_script.sh`, Codex runner) · Codex 경로는 설치된 `codex` CLI.
+ 
+@@ -75,7 +77,7 @@ node plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs \
+ 
+ ## CodexChild 3티어 model plan
+ 
+-graph-run은 model routing heuristic을 복사하지 않는다. 설치된 `cross-vendor-model-effort-router`를 실행 전에 호출하는 compiler가 immutable plan을 만들고 runner는 그 plan만 검증·소비한다. routing spec의 `task`는 Live View에 표시할 짧은 안전 라벨이고, `router_task`는 advisor에 전달할 분류 설명이다. raw agent prompt를 넣지 않는다.
++graph-run은 model routing heuristic을 복사하지 않는다. 설치된 `cross-vendor-model-effort-router`를 실행 전에 호출하는 compiler가 immutable plan을 만들고 runner는 그 plan만 검증·소비한다. plan은 compiler identity/version/source/SHA, router identity/version/source/SHA, source-spec absolute path/SHA, node별 정규화 recommendation과 `recommendation_sha256`을 포함한다. runner는 선언된 세 파일의 실제 bytes와 recommendation canonical JSON SHA를 다시 계산하고, 선언된 compiler/router/spec으로 plan을 bounded replay해 semantic equality와 task/role/model/effort 일치를 확인한 뒤에만 child를 시작한다. 이는 **same-UID 로컬 재현성·무결성 계약**이며 cryptographic signer나 제3자 서명을 뜻하지 않는다. routing spec의 `task`는 Live View에 표시할 짧은 안전 라벨이고, `router_task`는 advisor에 전달할 분류 설명이다. raw agent prompt를 넣지 않는다.
+ 
+ ```json
+ {
+@@ -143,6 +145,8 @@ node-0001  기능 구현  implementation-producer  gpt-5.6-terra  medium      -
+ - stdout: 기존 최종 한 줄 JSON.
+ - `model_requested`/`effort_requested`는 요청 증거다. provider JSON event가 해당 요청 축의 실제 값을 주는 경우에만 그 축이 검증된다. 하나라도 미관측이면 `requested_not_verified`, 전부 관측됐지만 값이 다르면 `observed_mismatch`, 전부 일치할 때만 `observed`다. Live View는 requested/observed 열을 절대 합치지 않는다.
+ - runner source SHA, model plan SHA, model, effort는 resume signature에 들어가므로 code나 route가 바뀌면 cache miss다.
++- label이 raw prompt와 정확히 같으면 `AGENT_LABEL_EQUALS_PROMPT`로 거부한다. label 안에 raw prompt 전체가 포함되면 public/durable 표면에서 `[REDACTED]`로 치환하고, invalid option error도 caller 값을 echo하지 않는다. 긴 prompt 안에 포함된 짧은 정상 task phrase는 그대로 둔다.
++- Codex workflow의 모든 `agent()` 반환 thenable은 `await` 또는 Promise handling으로 소비해야 한다. runner는 동적 callback에서 새로 발행된 call까지 다음 event-loop turn 기준의 stable quiescence에 도달할 때까지 정산한 뒤 `agent()` 발행을 닫는다. 소비되지 않은 호출은 `AGENT_RESULT_UNCONSUMED`, 처리되지 않은 비동기 Promise callback 실패는 `AGENT_CALLBACK_FAILED`, 정산 종료 뒤 호출은 node event를 쓰기 전에 `AGENT_CALLS_CLOSED`로 run을 실패시킨다. terminal `run_end` 뒤에는 node event가 올 수 없다. `parallel()`이 의도적으로 처리한 실패 슬롯은 기존대로 `null`이다.
+ 
+ ## 설정
+ 대상 폴더에 `graph-run.config.json`을 두고 `--config`로 넘기면 경로를 바꿀 수 있다. 다섯 키만 인식하며, 값은 대상 폴더 안의 상대 경로여야 한다(절대 경로·상위 탈출은 거부). 모르는 키는 stderr에 경고만 내고 진행한다.
+diff --git a/plugins/graph-run/.claude-plugin/plugin.json b/plugins/graph-run/.claude-plugin/plugin.json
+index bf8872a..4587b16 100644
+--- a/plugins/graph-run/.claude-plugin/plugin.json
++++ b/plugins/graph-run/.claude-plugin/plugin.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "graph-run",
+-  "version": "0.3.0",
++  "version": "0.3.1",
+   "description": "그래프 엔지니어링 실행기. Claude Code Workflow와 Codex-native runner로 적합성 판정 → 설계 → 승인 → 실행·재개. 도메인 무관, 블록 조립형, 결정적 설치기.",
+   "author": { "name": "netwaif" }
+ }
+diff --git a/plugins/graph-run/.codex-plugin/plugin.json b/plugins/graph-run/.codex-plugin/plugin.json
+index f4facbb..e2c5490 100644
+--- a/plugins/graph-run/.codex-plugin/plugin.json
++++ b/plugins/graph-run/.codex-plugin/plugin.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "graph-run",
+-  "version": "0.3.0",
++  "version": "0.3.1",
+   "description": "Graph engineering runner for Claude Code Workflow and Codex-native child agents, with deterministic scaffolding and resumable state.",
+   "author": {
+     "name": "netwaif"
+diff --git a/plugins/graph-run/skills/graph-run/SKILL.md b/plugins/graph-run/skills/graph-run/SKILL.md
+index 81a67a4..0ce72a5 100644
+--- a/plugins/graph-run/skills/graph-run/SKILL.md
++++ b/plugins/graph-run/skills/graph-run/SKILL.md
+@@ -35,7 +35,7 @@ Claude Code는 `AskUserQuestion`, Codex는 사용자 입력 요청으로 승인
+ ## 3. 설치·작성 — `references/tool-rules.md`, `references/state-contract.md`
+ 1. `python3 <이 스킬 폴더>/scripts/scaffold.py --target <폴더> --task <이름> [--config graph-run.config.json]` — 각 줄이 `created <상대경로>` 또는 `skipped <상대경로>`로 출력된다. 이 줄들을 사용자에게 그대로 보여준다. 기존 파일은 덮어쓰지 않는다(멱등). task 이름이 잘못됐거나 `--config` 파일이 없거나 JSON이 아니면 종료코드 2와 `error: ...`를 stderr에 낸다 — 이 경우 사용자에게 원인을 보여주고 고쳐서 재시도한다.
+ 2. `.claude/workflows/<이름>.js`의 본문을 설계대로 채운다. 블록(`verdictSchema`·`routeByFailClass`·`withRetry`·`dedupBy`·`fanoutByData`·`reportDropped`)은 템플릿에 이미 복사돼 있다. `import` 금지.
+-3. Codex에서 모델 조합을 쓰면 node별 안전 `task` 라벨·`role`·`router_task`·축을 routing spec에 적고 `python3 <이 스킬 폴더>/scripts/codex_model_plan.py --router <cross-vendor router.py> --spec <routing-spec.json> --output tasks/<이름>/state/model-plan.json`을 실행한다. stdout receipt와 plan SHA를 보존한다. router는 실행 전 advisor이며 그래프 안 classify/router agent가 아니다.
++3. Codex에서 모델 조합을 쓰면 node별 안전 `task` 라벨·`role`·`router_task`·축을 routing spec에 적고 `python3 <이 스킬 폴더>/scripts/codex_model_plan.py --router <cross-vendor router.py> --spec <routing-spec.json> --output tasks/<이름>/state/model-plan.json`을 실행한다. stdout receipt와 plan SHA를 보존한다. compiler output은 compiler/router/source-spec source+SHA와 node별 normalized recommendation+SHA를 포함하며 runner가 실제 bytes와 canonical JSON을 다시 검증한다. 이는 same-UID 무결성 계약이지 cryptographic signer가 아니다. router는 실행 전 advisor이며 그래프 안 classify/router agent가 아니다.
+ 4. 채점표가 필요하면 `templates/checklist.md`를 `tasks/<이름>/checklist.md`로 복사한 뒤 파일 안의 `__TASK__`를 task 이름으로 바꾸고 내용을 채운다.
+ 5. `bash <이 스킬 폴더>/scripts/check_script.sh .claude/workflows/<이름>.js` — 통과 전 실행 금지. Workflow 방언(최상위 `await`·`return`)은 정상 처리한다. 구문 오류, `export const meta = {` 누락, `meta`에 `name:`/`description:` 누락, `meta`가 순수 리터럴이 아닌 경우(템플릿 보간·함수 호출 포함), 문자열·주석 밖의 금지 호출(`Date.now(`·`Math.random(`·`new Date()`·`import(`·`require(`)이 있으면 실패한다 — 실패하면 3.2로 돌아가 고친다.
+ 6. run-state `phase`를 `scaffolded`로, 승인 게이트를 `gates`에 기록.
+@@ -66,7 +66,7 @@ node <이 스킬 폴더>/scripts/codex_runner.mjs \
+   --codex-home <canonical CODEX_HOME>
+ ```
+ 
+-runner는 드라이 체크 후 `agent`·`parallel`·`pipeline`·`phase`·`log`를 제공하고, 각 `agent()`를 `codex exec --ephemeral --json` 자식으로 실행한다. 사람용 CodexChild Live View는 stderr에 안전 `task`·`role`·model·effort·status·elapsed만 출력한다. 자동화 사건은 append-only `events.jsonl`, 현재 상태는 atomic `live-status.json`, 최종 stdout 한 줄은 machine-readable JSON이다. `runId`·`transcriptDir`·결과를 run-state `runs[]`에 기록하고 `phase`를 `done` 또는 `blocked`로 바꾼다.
++runner는 드라이 체크 후 `agent`·`parallel`·`pipeline`·`phase`·`log`를 제공하고, 각 `agent()`를 `codex exec --ephemeral --json` 자식으로 실행한다. model plan은 declared compiler/router/spec으로 bounded replay해 semantic equality를 통과해야 한다. 모든 `agent()` thenable은 await/Promise handling으로 소비해야 하며 동적 발행까지 다음 event-loop turn 기준의 stable quiescence에 도달한 뒤 발행을 닫고 terminal 상태를 기록한다. 미소비 call은 `AGENT_RESULT_UNCONSUMED`, 처리되지 않은 비동기 callback 실패는 `AGENT_CALLBACK_FAILED`, 정산 종료 뒤 call은 `AGENT_CALLS_CLOSED`로 fail-closed지만 `parallel()`이 처리한 실패 슬롯은 `null` 의미를 유지한다. 사람용 CodexChild Live View는 stderr에 안전 `task`·`role`·model·effort·status·elapsed만 출력한다. raw prompt와 같은 label은 거부하고 raw prompt 전체를 포함한 label은 public/durable 표면에서 redaction하며 invalid option error도 caller 값을 echo하지 않는다. 자동화 사건은 append-only `events.jsonl`, 현재 상태는 atomic `live-status.json`, 최종 stdout 한 줄은 machine-readable JSON이다. `runId`·`transcriptDir`·결과를 run-state `runs[]`에 기록하고 `phase`를 `done` 또는 `blocked`로 바꾼다.
+ 
+ 반환이 null이거나 일부만 왔으면 각 호스트의 `journal.jsonl`을 정본으로 보고하고 재개 줄을 함께 제시한다. Claude는 `resumeFromRunId`, Codex는 같은 state dir에 `--resume-from <runId>`를 사용한다.
+ 
+diff --git a/plugins/graph-run/skills/graph-run/references/state-contract.md b/plugins/graph-run/skills/graph-run/references/state-contract.md
+index b2970cc..b0b9eed 100644
+--- a/plugins/graph-run/skills/graph-run/references/state-contract.md
++++ b/plugins/graph-run/skills/graph-run/references/state-contract.md
+@@ -32,7 +32,7 @@
+ ```text
+ tasks/<task>/state/runs/<runId>/
+   run.json                 # runnerVersion/runnerHash, script/args hash, cwd, sandbox, resume source
+-  model-plan.json          # 검증 후 run에 고정한 model/effort 계획(선택 사용)
++  model-plan.json          # source bytes + recommendation provenance 검증 후 고정한 계획(선택 사용)
+   journal.jsonl            # run/phase/log/node 사건 정본
+   events.jsonl             # node_queued/start/activity/end/failed append-only 사건
+   live-status.json         # queued/running/done/failed 현재 상태 atomic snapshot
+@@ -47,4 +47,10 @@ tasks/<task>/state/runs/<runId>/
+     stderr.txt
+ ```
+ 
+-`run.json`의 `runnerHash`는 실행한 `codex_runner.mjs` 실제 bytes, `modelPlanHash`는 run-local `model-plan.json` 실제 bytes의 SHA-256이다. Codex 재개는 같은 `--state-dir`에 `--resume-from <runId>`를 더한다. prior run의 성공 노드 중 runner/prompt/schema/cwd/sandbox/input/script hash와 `modelPlanHash`·model·effort가 전부 일치하는 것만 hit다. 어느 코드·입력·route 결정이든 바뀌면 child를 다시 실행한다. 새 run도 별도 runId와 전체 journal/events/live-status/result/node/cache/transcripts를 가진다.
++`stdout.txt`·`stderr.txt`·`last-message.txt`는 provider output을 담을 수 있는 private transcript artifact다. 반면 `command.json`은 raw prompt를 저장하지 않으며 prompt SHA placeholder와 redacted public label만 기록한다.
++
++`run.json`의 `runnerHash`는 실행한 `codex_runner.mjs` 실제 bytes, `modelPlanHash`는 run-local `model-plan.json` 실제 bytes의 SHA-256이다. model plan은 compiler/router/source-spec absolute source와 64-hex SHA, identity/version, node별 정규화 recommendation과 `recommendation_sha256`이 모두 있어야 한다. runner는 선언된 파일 bytes와 canonical recommendation SHA를 재계산하고 declared compiler/router/spec을 bounded replay해 semantic plan 및 task/role/model/effort payload 일치를 확인한다. 이 provenance는 **same-UID 로컬 재현성·무결성 계약**이며 cryptographic signer나 외부 attestation이 아니다.
++
++Codex 재개는 같은 `--state-dir`에 `--resume-from <runId>`를 더한다. prior run의 성공 노드 중 runner/prompt/schema/cwd/sandbox/input/script hash와 `modelPlanHash`·model·effort가 전부 일치하는 것만 hit다. 어느 코드·입력·route 결정이든 바뀌면 child를 다시 실행한다. 새 run도 별도 runId와 전체 journal/events/live-status/result/node/cache/transcripts를 가진다.
++
++발행된 모든 `agent()` thenable은 `await` 또는 Promise handling으로 소비되어야 한다. runner는 callback에서 동적으로 추가 발행된 call까지 다음 event-loop turn 기준의 stable quiescence에 도달한 후 `agent()` 발행을 latch하고 terminal 상태를 기록한다. 소비되지 않은 call은 `AGENT_RESULT_UNCONSUMED`, 처리되지 않은 비동기 callback 실패는 `AGENT_CALLBACK_FAILED`, latch 뒤 call은 node event를 만들기 전에 `AGENT_CALLS_CLOSED`로 run/live-status/result/exit code를 failure에 맞춘다. 실패 child의 `node_failed`는 terminal `run_end(status=failed)`보다 먼저 오고 terminal event는 항상 마지막이다. `parallel()`이 소비하고 처리한 실패 슬롯은 `null`로 남아 workflow가 결정할 수 있다.
+diff --git a/plugins/graph-run/skills/graph-run/references/tool-rules.md b/plugins/graph-run/skills/graph-run/references/tool-rules.md
+index 0dab629..b7ec01c 100644
+--- a/plugins/graph-run/skills/graph-run/references/tool-rules.md
++++ b/plugins/graph-run/skills/graph-run/references/tool-rules.md
+@@ -20,14 +20,15 @@
+ ## Codex
+ 
+ - `scripts/codex_runner.mjs`를 Node 22+로 실행한다. runner는 별도 패키지나 MCP를 요구하지 않는다.
+-- 모델 선택이 필요한 graph는 실행 전에 `scripts/codex_model_plan.py --router <router.py> --spec <routing-spec.json> --output <model-plan.json>`으로 immutable plan을 만든다. `cross-vendor-model-effort-router`는 그래프 밖 advisor이고 classify/router LLM 노드가 아니다. runner는 heuristic을 복제하지 않고 plan만 검증·소비한다.
++- 모델 선택이 필요한 graph는 실행 전에 `scripts/codex_model_plan.py --router <router.py> --spec <routing-spec.json> --output <model-plan.json>`으로 immutable plan을 만든다. plan은 compiler/router/source-spec의 absolute source와 SHA-256, 정확한 identity/version, node별 정규화 recommendation과 `recommendation_sha256`을 담는다. runner는 세 source의 실제 bytes와 canonical recommendation JSON을 독립 재계산하고 declared compiler/router/spec을 bounded replay해 plan semantic equality를 확인한다. 이는 **same-UID 로컬 재현성·무결성 계약**이지 cryptographic signer 주장이나 외부 서명이 아니다. `cross-vendor-model-effort-router`는 그래프 밖 advisor이고 classify/router LLM 노드가 아니다. runner는 heuristic을 복제하지 않고 plan만 검증·소비한다.
+ - `--script`, `--cwd`, `--args` 또는 `--args-file`, `--state-dir`, `--sandbox`, 선택적 `--model-plan`을 전달하고 canonical `CODEX_HOME`을 `--codex-home` 또는 환경으로 명시한다.
+-- `agent(prompt, {name, task, role, model, effort, schema, phase})`의 `name`·`task`·`role`은 Live View용 안전 라벨이다. raw prompt는 stderr, `events.jsonl`, `live-status.json`, command metadata에 출력하지 않는다. model plan을 쓰면 `name`은 plan key와 일치해야 하고 중복 model/effort override가 충돌하면 fail-closed다.
++- `agent(prompt, {name, task, role, model, effort, schema, phase})`의 label은 Live View용 안전 값이다. raw prompt와 정확히 같은 label은 `AGENT_LABEL_EQUALS_PROMPT`로 거부하고, label이 raw prompt 전체를 포함하면 public/durable label 표면에서 `[REDACTED]`로 치환한다. invalid option error는 caller 값을 echo하지 않는다. 긴 prompt가 짧은 정상 task label을 포함하는 경우에는 label을 보존한다. raw prompt는 stderr, `events.jsonl`, `live-status.json`, command/result metadata에 출력하지 않는다. model plan을 쓰면 `name`은 plan key와 일치해야 하고 중복 model/effort override가 충돌하면 fail-closed다.
+ - child는 `codex exec --ephemeral --json` argument array로 실행된다. model/effort는 `--model`과 `-c model_reasoning_effort=...`로 전달하고, schema가 있으면 `--output-schema`와 `--output-last-message` 파일을 사용한다.
+ - `model_requested`·`effort_requested`와 `model_observed`·`effort_observed`를 분리하고 Live View에서도 별도 열로 표시한다. 요청 축 하나라도 관측되지 않으면 `requested_not_verified`, 전부 관측됐지만 값이 다르면 `observed_mismatch`, 전부 일치할 때만 `observed`다. unrequested 축의 provider self-report는 요청 축을 검증하지 않으며, 요청값을 관측값으로 복사하지 않는다.
+-- 직접 `agent()`의 child nonzero·잘못된 구조화 출력은 run을 실패시킨다. `parallel()` 안에서는 공통 슬롯 규칙에 따라 그 throw가 `null`이 된다.
++- 모든 `agent()` 반환 thenable은 `await` 또는 Promise handling으로 소비해야 한다. runner는 동적 callback에서 추가 발행된 call까지 다음 event-loop turn 기준의 stable quiescence에 도달한 뒤 `agent()` 발행을 latch하고 terminal 상태를 기록한다. 소비되지 않은 호출은 `AGENT_RESULT_UNCONSUMED`, 처리되지 않은 비동기 Promise callback 실패는 `AGENT_CALLBACK_FAILED`, latch 뒤 호출은 node event 전에 `AGENT_CALLS_CLOSED`로 닫는다. 실패 child의 `node_failed`는 terminal failed `run_end`보다 먼저 기록되고 terminal event 뒤에는 node event가 올 수 없다. 직접 awaited child의 nonzero·잘못된 구조화 출력은 run을 실패시킨다. `parallel()`이 소비하고 처리한 슬롯 throw는 기존 의미대로 `null`이며 전역 실패로 승격하지 않는다.
+ - 재개는 `--resume-from <runId>`다. prompt/schema/cwd/sandbox/input/script hash뿐 아니라 `modelPlanHash`·model·effort가 모두 같은 노드만 재사용한다.
+ - 사람용 Live View는 stderr, 자동화 사건은 append-only `events.jsonl`, 현재 snapshot은 atomic `live-status.json`, 최종 machine result는 stdout 한 줄 JSON으로 분리한다.
++- transcript의 `stdout.txt`·`stderr.txt`·`last-message.txt`에는 provider output이 포함될 수 있다. 이는 문서화된 private run artifact 경계이며, `command.json`은 prompt와 prompt를 통째로 포함한 label/argument를 계속 redaction한다.
+ - runner는 전역 max-turn/token budget이나 자동 retry를 추가하지 않는다. 네트워크를 여는 경로는 명시적인 Codex child뿐이다.
+ - Node `vm`은 보안 샌드박스가 아니다. 승인 게이트를 통과한 로컬 Workflow만 실행하며,
+   `check_script.sh`를 적대적 JavaScript 격리 수단으로 과장하지 않는다.
+diff --git a/plugins/graph-run/skills/graph-run/scripts/codex_model_plan.py b/plugins/graph-run/skills/graph-run/scripts/codex_model_plan.py
+index 7d58c94..4f29255 100644
+--- a/plugins/graph-run/skills/graph-run/scripts/codex_model_plan.py
++++ b/plugins/graph-run/skills/graph-run/scripts/codex_model_plan.py
+@@ -14,6 +14,9 @@ from pathlib import Path
+ 
+ ROUTING_SPEC_SCHEMA = "codexchild.routing-spec.v1"
+ MODEL_PLAN_SCHEMA = "codexchild.model-plan.v1"
++COMPILER_NAME = "graph-run-codex-model-plan"
++COMPILER_VERSION = "0.3.1"
++ROUTER_NAME = "cross-vendor-model-effort-router"
+ LEGACY_AXES = ("verifiable", "failcost", "volume", "depth")
+ EXT_AXES = (
+     "handoff_cost",
+@@ -157,6 +160,27 @@ def recommend(router: Path, surface: str, name: str, node: object) -> dict:
+     effort = result.get("effort")
+     if not isinstance(model, str) or not model or not isinstance(effort, str) or not effort:
+         raise PlanError(f"router omitted model or effort for node {name}")
++    router_version = result.get("router_version")
++    decision_source = result.get("decision_source")
++    evidence_tier = result.get("evidence_tier")
++    for field, value in (
++        ("router_version", router_version),
++        ("decision_source", decision_source),
++        ("evidence_tier", evidence_tier),
++    ):
++        if not isinstance(value, str) or not value:
++            raise PlanError(f"router omitted {field} for node {name}")
++    recommendation = {
++        "task": display_task,
++        "role": role,
++        "model": model,
++        "effort": effort,
++        "route": "DIRECT",
++        "model_effort_selectable": True,
++        "router_version": router_version,
++        "decision_source": decision_source,
++        "evidence_tier": evidence_tier,
++    }
+     return {
+         "task": display_task,
+         "role": role,
+@@ -167,10 +191,8 @@ def recommend(router: Path, surface: str, name: str, node: object) -> dict:
+         "model_observed": None,
+         "effort_observed": None,
+         "observation_status": "requested_not_verified",
+-        "router_version": result.get("router_version"),
+-        "decision_source": result.get("decision_source"),
+-        "evidence_tier": result.get("evidence_tier"),
+-        "recommendation_sha256": sha256_bytes(canonical_json(result)),
++        "recommendation": recommendation,
++        "recommendation_sha256": sha256_bytes(canonical_json(recommendation)),
+     }
+ 
+ 
+@@ -182,17 +204,30 @@ def compile_plan(router: Path, spec_path: Path) -> dict:
+         name: recommend(router, spec["surface"], name, spec["nodes"][name])
+         for name in sorted(spec["nodes"])
+     }
+-    versions = sorted({entry["router_version"] for entry in nodes.values() if entry["router_version"]})
++    versions = {entry["recommendation"]["router_version"] for entry in nodes.values()}
++    if len(versions) != 1:
++        raise PlanError(f"router returned inconsistent versions: {sorted(versions)}")
++    compiler_source = Path(__file__).resolve()
++    router_source = router.resolve()
++    source_spec = spec_path.resolve()
+     return {
+         "schema_version": MODEL_PLAN_SCHEMA,
++        "compiler": {
++            "name": COMPILER_NAME,
++            "version": COMPILER_VERSION,
++            "source": str(compiler_source),
++            "sha256": sha256_bytes(compiler_source.read_bytes()),
++        },
+         "router": {
+-            "name": "cross-vendor-model-effort-router",
+-            "source": str(router.resolve()),
+-            "sha256": sha256_bytes(router.read_bytes()),
+-            "versions": versions,
++            "name": ROUTER_NAME,
++            "version": next(iter(versions)),
++            "source": str(router_source),
++            "sha256": sha256_bytes(router_source.read_bytes()),
++        },
++        "source_spec": {
++            "source": str(source_spec),
++            "sha256": sha256_bytes(raw_spec),
+         },
+-        "source_spec": str(spec_path.resolve()),
+-        "source_spec_sha256": sha256_bytes(raw_spec),
+         "nodes": nodes,
+     }
+ 
+diff --git a/plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs b/plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs
+index 01e435e..8f5256e 100755
+--- a/plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs
++++ b/plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs
+@@ -6,33 +6,38 @@
+  * context that exposes only args and the five graph-run runtime primitives.
+  * Codex prompts are always passed as child-process arguments, never to a shell.
+  */
+-import { spawn } from 'node:child_process'
++import { spawn, spawnSync } from 'node:child_process'
+ import { createHash, randomUUID } from 'node:crypto'
+ import {
+   appendFileSync,
+   existsSync,
++  mkdtempSync,
+   mkdirSync,
+   readFileSync,
+   readdirSync,
+   realpathSync,
+   renameSync,
++  rmSync,
+   statSync,
+   unlinkSync,
+   writeFileSync,
+ } from 'node:fs'
+-import { homedir } from 'node:os'
++import { homedir, tmpdir } from 'node:os'
+ import path from 'node:path'
+ import process from 'node:process'
+ import vm from 'node:vm'
+ import { fileURLToPath } from 'node:url'
+ 
+ const RUNNER_FILE = fileURLToPath(import.meta.url)
+-const RUNNER_VERSION = '0.3.0'
++const RUNNER_VERSION = '0.3.1'
+ const HERE = path.dirname(RUNNER_FILE)
+ const CHECK_SCRIPT = path.join(HERE, 'check_script.sh')
+ const SANDBOXES = new Set(['read-only', 'workspace-write', 'danger-full-access'])
+ const EFFORTS = new Set(['none', 'low', 'medium', 'high'])
+ const MODEL_PLAN_SCHEMA = 'codexchild.model-plan.v1'
++const MODEL_PLAN_COMPILER = 'graph-run-codex-model-plan'
++const MODEL_PLAN_ROUTER = 'cross-vendor-model-effort-router'
++const SHA256_PATTERN = /^[0-9a-f]{64}$/
+ 
+ class RunnerError extends Error {
+   constructor(code, message, details = undefined) {
+@@ -254,6 +259,104 @@ function readArgs(options, cwd) {
+   }
+ }
+ 
++function assertExactKeys(value, expected, location) {
++  const actual = Object.keys(value).sort()
++  const wanted = [...expected].sort()
++  if (stableJson(actual) !== stableJson(wanted)) {
++    throw new RunnerError(
++      'MODEL_PLAN_INVALID',
++      `${location} keys must be exactly ${wanted.join(', ')}`,
++    )
++  }
++}
++
++function planObject(value, location, keys) {
++  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
++    throw new RunnerError('MODEL_PLAN_INVALID', `${location} must be an object`)
++  }
++  assertExactKeys(value, keys, location)
++  return value
++}
++
++function planString(value, location, maxLength = 160) {
++  if (
++    typeof value !== 'string'
++    || !value
++    || value.length > maxLength
++    || /[\x00-\x1f\x7f]/.test(value)
++  ) {
++    throw new RunnerError(
++      'MODEL_PLAN_INVALID',
++      `${location} must be a non-empty control-free string of at most ${maxLength} characters`,
++    )
++  }
++  return value
++}
++
++function planSha256(value, location) {
++  if (typeof value !== 'string' || !SHA256_PATTERN.test(value)) {
++    throw new RunnerError('MODEL_PLAN_INVALID', `${location} must be a lowercase 64-hex SHA-256`)
++  }
++  return value
++}
++
++function verifyPlanSource(provenance, location) {
++  if (typeof provenance.source !== 'string' || !path.isAbsolute(provenance.source)) {
++    throw new RunnerError('MODEL_PLAN_INVALID', `${location}.source must be an absolute path`)
++  }
++  if (!existsSync(provenance.source) || !statSync(provenance.source).isFile()) {
++    throw new RunnerError('MODEL_PLAN_INVALID', `${location}.source is not a file: ${provenance.source}`)
++  }
++  const actual = hashText(readFileSync(provenance.source))
++  if (actual !== provenance.sha256) {
++    throw new RunnerError('MODEL_PLAN_INVALID', `${location}.sha256 does not match source bytes`)
++  }
++}
++
++function verifyModelPlanReplay(document, compiler, router, sourceSpec) {
++  const replayDir = mkdtempSync(path.join(tmpdir(), 'graph-run-model-plan-replay-'))
++  const replayFile = path.join(replayDir, 'model-plan.json')
++  try {
++    const replay = spawnSync('python3', [
++      compiler.source,
++      '--router', router.source,
++      '--spec', sourceSpec.source,
++      '--output', replayFile,
++    ], {
++      encoding: 'utf8',
++      env: process.env,
++      shell: false,
++      maxBuffer: 1024 * 1024,
++      timeout: 30_000,
++    })
++    if (replay.error || replay.status !== 0 || !existsSync(replayFile)) {
++      throw new RunnerError(
++        'MODEL_PLAN_INVALID',
++        'Model plan cannot be reproduced from its declared compiler, router, and source spec',
++        {
++          status: replay.status,
++          signal: replay.signal,
++          spawnError: replay.error ? replay.error.code || 'SPAWN_FAILED' : null,
++        },
++      )
++    }
++    let replayed
++    try {
++      replayed = JSON.parse(readFileSync(replayFile, 'utf8'))
++    } catch {
++      throw new RunnerError('MODEL_PLAN_INVALID', 'Replayed model plan is not valid JSON')
++    }
++    if (stableJson(replayed) !== stableJson(document)) {
++      throw new RunnerError(
++        'MODEL_PLAN_INVALID',
++        'Model plan does not match replayed compiler/router output',
++      )
++    }
++  } finally {
++    rmSync(replayDir, { recursive: true, force: true })
++  }
++}
++
+ function readModelPlan(options, cwd) {
+   if (options.model_plan === undefined) {
+     return { document: null, serialized: null, hash: null, source: null }
+@@ -277,20 +380,97 @@ function readModelPlan(options, cwd) {
+       `Unsupported model plan schema_version: ${document.schema_version}`,
+     )
+   }
+-  if (document.nodes === null || typeof document.nodes !== 'object' || Array.isArray(document.nodes)) {
+-    throw new RunnerError('MODEL_PLAN_INVALID', 'Model plan nodes must be an object')
++  assertExactKeys(document, ['schema_version', 'compiler', 'router', 'source_spec', 'nodes'], 'model plan')
++  const compiler = planObject(
++    document.compiler,
++    'model plan compiler',
++    ['name', 'version', 'source', 'sha256'],
++  )
++  planString(compiler.name, 'model plan compiler.name')
++  planString(compiler.version, 'model plan compiler.version')
++  planSha256(compiler.sha256, 'model plan compiler.sha256')
++  if (compiler.name !== MODEL_PLAN_COMPILER || compiler.version !== RUNNER_VERSION) {
++    throw new RunnerError('MODEL_PLAN_INVALID', 'Unknown model plan compiler identity')
++  }
++  verifyPlanSource(compiler, 'model plan compiler')
++
++  const router = planObject(
++    document.router,
++    'model plan router',
++    ['name', 'version', 'source', 'sha256'],
++  )
++  planString(router.name, 'model plan router.name')
++  planString(router.version, 'model plan router.version')
++  planSha256(router.sha256, 'model plan router.sha256')
++  if (router.name !== MODEL_PLAN_ROUTER) {
++    throw new RunnerError('MODEL_PLAN_INVALID', 'Unknown model plan router identity')
++  }
++  verifyPlanSource(router, 'model plan router')
++
++  const sourceSpec = planObject(
++    document.source_spec,
++    'model plan source_spec',
++    ['source', 'sha256'],
++  )
++  planSha256(sourceSpec.sha256, 'model plan source_spec.sha256')
++  verifyPlanSource(sourceSpec, 'model plan source_spec')
++
++  const nodes = planObject(document.nodes, 'model plan nodes', Object.keys(document.nodes || {}))
++  if (Object.keys(nodes).length === 0) {
++    throw new RunnerError('MODEL_PLAN_INVALID', 'Model plan nodes must not be empty')
+   }
+   for (const [name, entry] of Object.entries(document.nodes)) {
+-    if (!name || entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+-      throw new RunnerError('MODEL_PLAN_INVALID', `Invalid model plan node: ${name}`)
+-    }
+-    if (typeof entry.model !== 'string' || !entry.model) {
+-      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} requires model`)
++    planString(name, 'model plan node name')
++    planObject(entry, `model plan node ${name}`, [
++      'task', 'role', 'model', 'effort',
++      'model_requested', 'effort_requested', 'model_observed', 'effort_observed',
++      'observation_status', 'recommendation', 'recommendation_sha256',
++    ])
++    for (const field of ['task', 'role', 'model', 'model_requested']) {
++      planString(entry[field], `model plan node ${name}.${field}`)
+     }
+     if (!EFFORTS.has(entry.effort)) {
+       throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} has unsupported effort`)
+     }
++    if (entry.model_requested !== entry.model || entry.effort_requested !== entry.effort) {
++      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} requested route is inconsistent`)
++    }
++    if (
++      entry.model_observed !== null
++      || entry.effort_observed !== null
++      || entry.observation_status !== 'requested_not_verified'
++    ) {
++      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} has invalid observation state`)
++    }
++    const recommendation = planObject(entry.recommendation, `model plan node ${name}.recommendation`, [
++      'task', 'role', 'model', 'effort', 'route', 'model_effort_selectable',
++      'router_version', 'decision_source', 'evidence_tier',
++    ])
++    for (const field of [
++      'task', 'role', 'model', 'router_version', 'decision_source', 'evidence_tier',
++    ]) {
++      planString(recommendation[field], `model plan node ${name}.recommendation.${field}`)
++    }
++    if (!EFFORTS.has(recommendation.effort)) {
++      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} recommendation has unsupported effort`)
++    }
++    if (recommendation.route !== 'DIRECT' || recommendation.model_effort_selectable !== true) {
++      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} recommendation is not selectable DIRECT`)
++    }
++    if (recommendation.router_version !== router.version) {
++      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} router version is inconsistent`)
++    }
++    for (const field of ['task', 'role', 'model', 'effort']) {
++      if (entry[field] !== recommendation[field]) {
++        throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name}.${field} conflicts with recommendation`)
++      }
++    }
++    planSha256(entry.recommendation_sha256, `model plan node ${name}.recommendation_sha256`)
++    if (hashText(stableJson(recommendation)) !== entry.recommendation_sha256) {
++      throw new RunnerError('MODEL_PLAN_INVALID', `Model plan node ${name} recommendation SHA mismatch`)
++    }
+   }
++  verifyModelPlanReplay(document, compiler, router, sourceSpec)
+   const normalized = jsonClone(document, 'MODEL_PLAN_INVALID')
+   const serialized = `${JSON.stringify(normalized, null, 2)}\n`
+   return {
+@@ -312,38 +492,52 @@ function nodeLabel(value, field) {
+   return value
+ }
+ 
+-function resolveNodeOptions(options, nodeId, context) {
+-  const name = nodeLabel(options.name, 'name')
+-  if (context.modelPlan !== null && !name) {
++function publicNodeLabel(value, field, prompt) {
++  const label = nodeLabel(value, field)
++  if (label === null || !prompt) return label
++  if (label === prompt) {
++    throw new RunnerError('AGENT_LABEL_EQUALS_PROMPT', `${field} must not equal the raw agent prompt`)
++  }
++  return label.includes(prompt) ? redactText(label, [prompt]) : label
++}
++
++function resolveNodeOptions(options, nodeId, context, prompt) {
++  const lookupName = nodeLabel(options.name, 'name')
++  const publicName = publicNodeLabel(lookupName, 'name', prompt)
++  if (context.modelPlan !== null && !lookupName) {
+     throw new RunnerError('MODEL_PLAN_NODE_NAME_REQUIRED', 'agent name is required when --model-plan is used')
+   }
+-  const planEntry = context.modelPlan !== null && Object.hasOwn(context.modelPlan.nodes, name)
+-    ? context.modelPlan.nodes[name]
++  const planEntry = context.modelPlan !== null && Object.hasOwn(context.modelPlan.nodes, lookupName)
++    ? context.modelPlan.nodes[lookupName]
+     : null
+   if (context.modelPlan !== null && !planEntry) {
+-    throw new RunnerError('MODEL_PLAN_NODE_MISSING', `Model plan has no node named ${name}`)
++    throw new RunnerError('MODEL_PLAN_NODE_MISSING', `Model plan has no node named ${publicName}`)
+   }
+   for (const field of ['task', 'role', 'model', 'effort']) {
+     if (planEntry && options[field] !== undefined && options[field] !== planEntry[field]) {
+-      throw new RunnerError('MODEL_PLAN_CONFLICT', `agent ${field} conflicts with model plan node ${name}`)
++      throw new RunnerError('MODEL_PLAN_CONFLICT', `agent ${field} conflicts with model plan node ${publicName}`)
+     }
+   }
+-  const task = nodeLabel(options.task ?? planEntry?.task, 'task')
+-  const role = nodeLabel(options.role ?? planEntry?.role, 'role')
+-  const model = nodeLabel(options.model ?? planEntry?.model, 'model')
++  const task = options.task ?? planEntry?.task
++  const role = options.role ?? planEntry?.role
++  const model = options.model ?? planEntry?.model
+   const effort = options.effort ?? planEntry?.effort ?? null
+-  if (effort !== null && !EFFORTS.has(effort)) {
+-    throw new RunnerError('AGENT_OPTIONS_INVALID', `Unsupported effort: ${effort}`)
++  if (effort !== null && (typeof effort !== 'string' || !EFFORTS.has(effort))) {
++    throw new RunnerError('AGENT_OPTIONS_INVALID', 'effort must be one of none, low, medium, or high')
+   }
+   return {
+-    name: name ?? nodeId,
+-    task,
+-    role,
+-    model_requested: model,
+-    effort_requested: effort,
+-    model_observed: null,
+-    effort_observed: null,
+-    observation_status: model || effort ? 'requested_not_verified' : 'not_requested',
++    publicOptions: {
++      name: publicName ?? nodeId,
++      task: publicNodeLabel(task, 'task', prompt),
++      role: publicNodeLabel(role, 'role', prompt),
++      model_requested: publicNodeLabel(model, 'model', prompt),
++      effort_requested: publicNodeLabel(effort, 'effort', prompt),
++      model_observed: null,
++      effort_observed: null,
++      observation_status: model || effort ? 'requested_not_verified' : 'not_requested',
++    },
++    modelArgument: model ?? null,
++    effortArgument: effort,
+   }
+ }
+ 
+@@ -381,6 +575,8 @@ function createRuntime(context) {
+   let eventSequence = 0
+   let currentPhase = null
+   let liveHeaderShown = false
++  const issuedAgentCalls = []
++  let agentCallsClosed = false
+   const cache = { hits: 0, misses: 0 }
+   const liveStatus = {
+     schema_version: 'codexchild.live-status.v1',
+@@ -547,15 +743,18 @@ function createRuntime(context) {
+     writeJson(path.join(context.nodesDir, `${record.nodeId}.json`), record)
+   }
+ 
+-  async function agent(prompt, options = {}) {
++  async function runAgent(prompt, options = {}) {
+     if (typeof prompt !== 'string') throw new RunnerError('AGENT_PROMPT_INVALID', 'agent prompt must be a string')
+     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+       throw new RunnerError('AGENT_OPTIONS_INVALID', 'agent options must be an object')
+     }
+     nodeCounter += 1
+     const nodeId = `node-${String(nodeCounter).padStart(4, '0')}`
+-    const nodePhase = options.phase ?? currentPhase
+-    const nodeOptions = resolveNodeOptions(options, nodeId, context)
++    const nodePhase = publicNodeLabel(options.phase ?? currentPhase, 'phase', prompt)
++    const resolvedOptions = resolveNodeOptions(options, nodeId, context, prompt)
++    const nodeOptions = resolvedOptions.publicOptions
++    const modelArgument = resolvedOptions.modelArgument
++    const effortArgument = resolvedOptions.effortArgument
+     const startedMs = Date.now()
+     const schema = options.schema === undefined ? null : jsonClone(options.schema, 'SCHEMA_NOT_JSON')
+     const promptHash = hashText(prompt)
+@@ -571,8 +770,8 @@ function createRuntime(context) {
+       modelPlanHash: context.modelPlanHash,
+       runnerVersion: context.runnerVersion,
+       runnerHash: context.runnerHash,
+-      model: nodeOptions.model_requested,
+-      effort: nodeOptions.effort_requested,
++      modelHash: modelArgument === null ? null : hashText(modelArgument),
++      effortHash: effortArgument === null ? null : hashText(effortArgument),
+     }
+     const signatureHash = hashText(stableJson(signature))
+     const prior = (context.resumeRecords.get(signatureHash) || []).find(
+@@ -672,13 +871,16 @@ function createRuntime(context) {
+       '-C', context.cwd,
+       '--json',
+     ]
+-    if (nodeOptions.model_requested) childArgs.push('--model', nodeOptions.model_requested)
+-    if (nodeOptions.effort_requested) {
+-      childArgs.push('-c', `model_reasoning_effort="${nodeOptions.effort_requested}"`)
++    if (modelArgument) childArgs.push('--model', modelArgument)
++    if (effortArgument) {
++      childArgs.push('-c', `model_reasoning_effort="${effortArgument}"`)
+     }
+     if (schemaFile) childArgs.push('--output-schema', schemaFile)
+     childArgs.push('--output-last-message', lastMessageFile, prompt)
+-    const redactedArgs = childArgs.slice(0, -1).concat(`<prompt sha256:${promptHash}>`)
++    const redactedArgs = childArgs
++      .slice(0, -1)
++      .map(argument => redactText(argument, [prompt]))
++      .concat(`<prompt sha256:${promptHash}>`)
+     const commandMetadata = {
+       executable: path.basename(context.codexBin),
+       argv: redactedArgs,
+@@ -766,6 +968,75 @@ function createRuntime(context) {
+     return value
+   }
+ 
++  function agent(prompt, options = {}) {
++    if (agentCallsClosed) {
++      throw new RunnerError('AGENT_CALLS_CLOSED', 'agent() cannot be called after workflow settlement')
++    }
++    const callNumber = issuedAgentCalls.length + 1
++    const promise = runAgent(prompt, options)
++    const call = {
++      callNumber,
++      consumed: false,
++      settlement: null,
++    }
++    call.settlement = promise.then(
++      () => ({ status: 'fulfilled' }),
++      error => ({ status: 'rejected', code: error.code || 'AGENT_FAILED' }),
++    )
++    issuedAgentCalls.push(call)
++    const consume = () => {
++      call.consumed = true
++    }
++    return {
++      then(onFulfilled, onRejected) {
++        consume()
++        return promise.then(onFulfilled, onRejected)
++      },
++      catch(onRejected) {
++        consume()
++        return promise.catch(onRejected)
++      },
++      finally(onFinally) {
++        consume()
++        return promise.finally(onFinally)
++      },
++      [Symbol.toStringTag]: 'Promise',
++    }
++  }
++
++  async function settleAgentCalls({ requireConsumed = true } = {}) {
++    const settlements = []
++    let settledCount = 0
++    while (true) {
++      while (settledCount < issuedAgentCalls.length) {
++        const batch = issuedAgentCalls.slice(settledCount)
++        const batchSettlements = await Promise.all(batch.map(call => call.settlement))
++        settlements.push(...batchSettlements)
++        settledCount += batch.length
++      }
++      await new Promise(resolve => setImmediate(resolve))
++      if (settledCount === issuedAgentCalls.length) break
++    }
++    agentCallsClosed = true
++    if (!requireConsumed) return settlements
++    const unconsumed = issuedAgentCalls
++      .map((call, index) => ({ call, settlement: settlements[index] }))
++      .filter(item => !item.call.consumed)
++      .map(item => ({
++        call: item.call.callNumber,
++        status: item.settlement.status,
++        ...(item.settlement.code ? { code: item.settlement.code } : {}),
++      }))
++    if (unconsumed.length) {
++      throw new RunnerError(
++        'AGENT_RESULT_UNCONSUMED',
++        `${unconsumed.length} agent() result(s) were not consumed by await or Promise handling`,
++        { calls: unconsumed },
++      )
++    }
++    return settlements
++  }
++
+   async function parallel(thunks) {
+     if (!Array.isArray(thunks) || thunks.some(thunk => typeof thunk !== 'function')) {
+       throw new RunnerError('PARALLEL_INPUT_INVALID', 'parallel expects an array of thunks')
+@@ -818,6 +1089,7 @@ function createRuntime(context) {
+     cache,
+     startRun,
+     finishRun,
++    settleAgentCalls,
+   }
+ }
+ 
+@@ -928,6 +1200,11 @@ async function execute(options) {
+     resume_from_run_id: resumeRunId,
+   })
+ 
++  let unhandledAgentCallbackCount = 0
++  const captureUnhandledAgentCallback = () => {
++    unhandledAgentCallbackCount += 1
++  }
++  process.on('unhandledRejection', captureUnhandledAgentCallback)
+   try {
+     let dryCheck
+     try {
+@@ -961,6 +1238,14 @@ async function execute(options) {
+       displayErrors: true,
+     })
+     const rawResult = await workflow.runInContext(sandboxContext)
++    await runtime.settleAgentCalls()
++    if (unhandledAgentCallbackCount) {
++      throw new RunnerError(
++        'AGENT_CALLBACK_FAILED',
++        'An asynchronous agent() Promise callback failed',
++        { count: unhandledAgentCallbackCount },
++      )
++    }
+     const result = jsonClone(rawResult)
+     runtime.journal('run_end', { status: 'success' })
+     runtime.finishRun('success')
+@@ -980,6 +1265,7 @@ async function execute(options) {
+     writeJson(path.join(runDir, 'run.json'), { ...runMetadata, status: 'success', finishedAt: now() })
+     return payload
+   } catch (error) {
++    await runtime.settleAgentCalls({ requireConsumed: false })
+     const normalized = error instanceof RunnerError
+       ? error
+       : new RunnerError('WORKFLOW_FAILED', error.message)
+@@ -1009,6 +1295,8 @@ async function execute(options) {
+       finishedAt: now(),
+     })
+     throw Object.assign(normalized, { payload })
++  } finally {
++    process.off('unhandledRejection', captureUnhandledAgentCallback)
+   }
+ }
+ 
+diff --git a/tests/test_codex_model_plan.py b/tests/test_codex_model_plan.py
+index 27e2167..f9f9ca3 100644
+--- a/tests/test_codex_model_plan.py
++++ b/tests/test_codex_model_plan.py
+@@ -161,9 +161,16 @@ class TestCodexModelPlan(unittest.TestCase):
+         self.assertTrue(output.is_file())
+         plan = json.loads(output.read_text())
+         self.assertEqual(plan["schema_version"], "codexchild.model-plan.v1")
++        self.assertEqual(plan["compiler"]["name"], "graph-run-codex-model-plan")
++        self.assertEqual(plan["compiler"]["version"], "0.3.1")
++        self.assertEqual(
++            plan["compiler"]["sha256"],
++            hashlib.sha256(COMPILER.read_bytes()).hexdigest(),
++        )
+         self.assertEqual(plan["router"]["name"], "cross-vendor-model-effort-router")
++        self.assertEqual(plan["router"]["version"], "2.0.0")
+         self.assertEqual(plan["router"]["sha256"], hashlib.sha256(router.read_bytes()).hexdigest())
+-        self.assertEqual(plan["source_spec_sha256"], hashlib.sha256(spec.read_bytes()).hexdigest())
++        self.assertEqual(plan["source_spec"]["sha256"], hashlib.sha256(spec.read_bytes()).hexdigest())
+         self.assertEqual(plan["nodes"]["extract"]["model"], "gpt-5.6-luna")
+         self.assertEqual(plan["nodes"]["extract"]["effort"], "low")
+         self.assertEqual(plan["nodes"]["implement"]["model"], "gpt-5.6-terra")
+@@ -172,6 +179,20 @@ class TestCodexModelPlan(unittest.TestCase):
+         self.assertEqual(plan["nodes"]["implement"]["role"], "implementation-producer")
+         self.assertNotIn("router_task", plan["nodes"]["implement"])
+         self.assertEqual(plan["nodes"]["implement"]["observation_status"], "requested_not_verified")
++        recommendation = plan["nodes"]["implement"]["recommendation"]
++        self.assertEqual(recommendation["task"], plan["nodes"]["implement"]["task"])
++        self.assertEqual(recommendation["role"], plan["nodes"]["implement"]["role"])
++        self.assertEqual(recommendation["model"], plan["nodes"]["implement"]["model"])
++        self.assertEqual(recommendation["effort"], plan["nodes"]["implement"]["effort"])
++        self.assertEqual(
++            plan["nodes"]["implement"]["recommendation_sha256"],
++            hashlib.sha256(json.dumps(
++                recommendation,
++                ensure_ascii=False,
++                sort_keys=True,
++                separators=(",", ":"),
++            ).encode("utf-8")).hexdigest(),
++        )
+ 
+         router_calls = [json.loads(line) for line in calls.read_text().splitlines()]
+         self.assertEqual(len(router_calls), 2)
+diff --git a/tests/test_codex_runner.py b/tests/test_codex_runner.py
+index fb677e5..ffa6d59 100644
+--- a/tests/test_codex_runner.py
++++ b/tests/test_codex_runner.py
+@@ -10,7 +10,7 @@ from pathlib import Path
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+ RUNNER = ROOT / "plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs"
+-
++COMPILER = ROOT / "plugins/graph-run/skills/graph-run/scripts/codex_model_plan.py"
+ 
+ class RunnerFixture:
+     def __init__(self):
+@@ -21,6 +21,10 @@ class RunnerFixture:
+         self.codex_home = self.root / "canonical codex home"
+         self.codex_home.mkdir()
+         self.calls_file = self.root / "codex-calls.jsonl"
++        self.router_source = self.root / "router.py"
++        self.router_source.write_text("# deterministic router fixture\n")
++        self.routing_spec = self.root / "routing-spec.json"
++        self.routing_spec.write_text('{"fixture":true}\n')
+         fake_dir = self.root / "fake bin"
+         fake_dir.mkdir()
+         self.codex_bin = fake_dir / "codex"
+@@ -53,6 +57,67 @@ class RunnerFixture:
+             return []
+         return [json.loads(line) for line in self.calls_file.read_text().splitlines()]
+ 
++    def model_plan(self, nodes):
++        routes = {}
++        spec_nodes = {}
++        for name, entry in nodes.items():
++            task = entry.get("task", f"Task for {name}")
++            role = entry.get("role", "worker")
++            model = entry["model"]
++            effort = entry["effort"]
++            router_task = f"Route fixture node {name}"
++            routes[router_task] = {
++                "model": model,
++                "effort": effort,
++            }
++            spec_nodes[name] = {
++                "task": task,
++                "router_task": router_task,
++                "role": role,
++                "axes": {
++                    "verifiable": "yes", "failcost": "mid",
++                    "volume": "low", "depth": "mid",
++                },
++                "axes_ext": {
++                    "handoff_cost": "high", "spec_readiness": "executable",
++                    "decomposability": "single", "context_dependency": "high",
++                    "verifier_available": "yes",
++                },
++                "optimization_goal": "quality",
++            }
++        self.router_source.write_text(textwrap.dedent(f"""\
++            #!/usr/bin/env python3
++            import json
++            import sys
++            routes = json.loads({json.dumps(routes)!r})
++            route = routes[sys.argv[2]]
++            print(json.dumps({{
++                "route": "DIRECT",
++                "model": route["model"],
++                "effort": route["effort"],
++                "model_effort_selectable": True,
++                "router_version": "2.0.0",
++                "decision_source": "heuristic",
++                "evidence_tier": "anecdotal",
++            }}))
++        """))
++        self.router_source.chmod(0o755)
++        self.routing_spec.write_text(json.dumps({
++            "schema_version": "codexchild.routing-spec.v1",
++            "surface": "codex",
++            "nodes": spec_nodes,
++        }, ensure_ascii=False))
++        output = self.root / "compiled-model-plan.json"
++        completed = subprocess.run([
++            "python3", str(COMPILER),
++            "--router", str(self.router_source),
++            "--spec", str(self.routing_spec),
++            "--output", str(output),
++        ], capture_output=True, text=True)
++        if completed.returncode != 0:
++            raise AssertionError(completed.stderr)
++        return json.loads(output.read_text())
++
+     def run(
+         self,
+         source,
+@@ -171,13 +236,9 @@ class TestCodexRunner(unittest.TestCase):
+ 
+     def test_model_plan_rejects_inherited_object_property_as_node_name(self):
+         fx = RunnerFixture()
+-        plan = {
+-            "schema_version": "codexchild.model-plan.v1",
+-            "router": {"name": "cross-vendor-model-effort-router"},
+-            "nodes": {
++        plan = fx.model_plan({
+                 "worker": {"model": "gpt-5.6-terra", "effort": "medium"}
+-            },
+-        }
++        })
+         completed, payload = fx.run("""
+             export const meta = { name: 'prototype', description: 'plan lookup', phases: [] }
+             return await agent('must not execute', { name: 'toString' })
+@@ -230,21 +291,14 @@ class TestCodexRunner(unittest.TestCase):
+         fx = RunnerFixture()
+         prompt = "private prompt must stay out of live surfaces"
+         child_text = "private child answer must stay out of live surfaces"
+-        plan = {
+-            "schema_version": "codexchild.model-plan.v1",
+-            "router": {
+-                "name": "cross-vendor-model-effort-router",
+-                "router_version": "2.0.0",
+-            },
+-            "nodes": {
++        plan = fx.model_plan({
+                 "implementation": {
+                     "task": "Implement bounded feature",
+                     "role": "implementation-producer",
+                     "model": "gpt-5.6-terra",
+                     "effort": "medium",
+                 }
+-            },
+-        }
++        })
+         provider_events = [
+             {"type": "thread.started", "thread_id": "thread-test"},
+             {"type": "turn.started"},
+@@ -314,17 +368,7 @@ class TestCodexRunner(unittest.TestCase):
+         """
+ 
+         def plan(model, effort):
+-            return {
+-                "schema_version": "codexchild.model-plan.v1",
+-                "router": {
+-                    "name": "cross-vendor-model-effort-router",
+-                    "router_version": "2.0.0",
+-                    "policy_version": "2.0.0",
+-                    "decision_source": "heuristic",
+-                    "evidence_tier": "anecdotal",
+-                },
+-                "nodes": {"worker": {"model": model, "effort": effort}},
+-            }
++            return fx.model_plan({"worker": {"model": model, "effort": effort}})
+ 
+         first, first_payload = fx.run(source, model_plan=plan("gpt-5.6-terra", "medium"))
+         self.assertEqual(first.returncode, 0, first.stderr)
+@@ -356,24 +400,14 @@ class TestCodexRunner(unittest.TestCase):
+ 
+     def test_model_plan_binds_model_effort_and_safe_labels(self):
+         fx = RunnerFixture()
+-        plan = {
+-            "schema_version": "codexchild.model-plan.v1",
+-            "router": {
+-                "name": "cross-vendor-model-effort-router",
+-                "router_version": "2.0.0",
+-                "policy_version": "2.0.0",
+-                "decision_source": "heuristic",
+-                "evidence_tier": "anecdotal",
+-            },
+-            "nodes": {
++        plan = fx.model_plan({
+                 "implementation": {
+                     "task": "Implement the bounded feature",
+                     "role": "implementation-producer",
+                     "model": "gpt-5.6-terra",
+                     "effort": "medium",
+                 }
+-            },
+-        }
++        })
+         completed, payload = fx.run("""
+             export const meta = { name: 'model-plan', description: 'routing', phases: [] }
+             return await agent('private prompt body', {
+@@ -518,7 +552,7 @@ class TestCodexRunner(unittest.TestCase):
+         run_meta = json.loads((run_dir / "run.json").read_text())
+         self.assertRegex(run_meta["scriptHash"], r"^[0-9a-f]{64}$")
+         self.assertRegex(run_meta["argsHash"], r"^[0-9a-f]{64}$")
+-        self.assertEqual(run_meta["runnerVersion"], "0.3.0")
++        self.assertEqual(run_meta["runnerVersion"], "0.3.1")
+         self.assertEqual(run_meta["runnerHash"], hashlib.sha256(RUNNER.read_bytes()).hexdigest())
+         node = json.loads(next((run_dir / "nodes").glob("node-*.json")).read_text())
+         self.assertEqual(node["signature"]["runnerHash"], run_meta["runnerHash"])
+diff --git a/tests/test_codexchild_v031_repair.py b/tests/test_codexchild_v031_repair.py
+new file mode 100644
+index 0000000..bc491ce
+--- /dev/null
++++ b/tests/test_codexchild_v031_repair.py
+@@ -0,0 +1,667 @@
++import hashlib
++import json
++import os
++import subprocess
++import tempfile
++import textwrap
++import unittest
++from pathlib import Path
++
++
++ROOT = Path(__file__).resolve().parents[1]
++RUNNER = ROOT / "plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs"
++COMPILER = ROOT / "plugins/graph-run/skills/graph-run/scripts/codex_model_plan.py"
++COMPILER_NAME = "graph-run-codex-model-plan"
++ROUTER_NAME = "cross-vendor-model-effort-router"
++
++
++def canonical_sha(value):
++    payload = json.dumps(
++        value,
++        ensure_ascii=False,
++        sort_keys=True,
++        separators=(",", ":"),
++    ).encode("utf-8")
++    return hashlib.sha256(payload).hexdigest()
++
++
++class RepairFixture:
++    def __init__(self):
++        self.root = Path(tempfile.mkdtemp(prefix="graph-run-v031-repair-test-"))
++        self.cwd = self.root / "work tree"
++        self.cwd.mkdir()
++        self.state_dir = self.cwd / "state"
++        self.codex_home = self.root / "codex home"
++        self.codex_home.mkdir()
++        self.calls_file = self.root / "codex-calls.jsonl"
++        self.router = self.root / "router.py"
++        self.router.write_text("# deterministic router fixture\n")
++        self.spec = self.root / "routing-spec.json"
++        self.spec.write_text('{"fixture":true}\n')
++        fake_dir = self.root / "fake bin"
++        fake_dir.mkdir()
++        self.codex_bin = fake_dir / "codex"
++        self.codex_bin.write_text(textwrap.dedent("""\
++            #!/usr/bin/env node
++            const fs = require('node:fs')
++            const argv = process.argv.slice(2)
++            fs.appendFileSync(process.env.FAKE_CODEX_CALLS, JSON.stringify({ argv }) + '\\n')
++            const prompt = argv.at(-1)
++            const delays = JSON.parse(process.env.FAKE_CODEX_DELAYS || '{}')
++            const finish = () => {
++              if (process.env.FAKE_CODEX_FAIL_PROMPT === prompt) process.exit(7)
++              const lastIndex = argv.indexOf('--output-last-message')
++              fs.writeFileSync(argv[lastIndex + 1], process.env.FAKE_CODEX_TEXT || 'fixture response')
++            }
++            const delay = Number(delays[prompt] || 0)
++            if (delay > 0) setTimeout(finish, delay)
++            else finish()
++        """))
++        self.codex_bin.chmod(0o755)
++
++    def calls(self):
++        if not self.calls_file.exists():
++            return []
++        return [json.loads(line) for line in self.calls_file.read_text().splitlines()]
++
++    def recommendation(self, *, task, role, model, effort):
++        return {
++            "decision_source": "heuristic",
++            "effort": effort,
++            "evidence_tier": "anecdotal",
++            "model": model,
++            "model_effort_selectable": True,
++            "role": role,
++            "route": "DIRECT",
++            "router_version": "2.0.0",
++            "task": task,
++        }
++
++    def plan(self, nodes=None):
++        nodes = nodes or {
++            "worker": {
++                "task": "Bounded worker task",
++                "role": "implementation-producer",
++                "model": "gpt-5.6-terra",
++                "effort": "medium",
++            }
++        }
++        compiled_nodes = {}
++        for name, fields in nodes.items():
++            recommendation = self.recommendation(**fields)
++            compiled_nodes[name] = {
++                **fields,
++                "model_requested": fields["model"],
++                "effort_requested": fields["effort"],
++                "model_observed": None,
++                "effort_observed": None,
++                "observation_status": "requested_not_verified",
++                "recommendation": recommendation,
++                "recommendation_sha256": canonical_sha(recommendation),
++            }
++        return {
++            "schema_version": "codexchild.model-plan.v1",
++            "compiler": {
++                "name": COMPILER_NAME,
++                "version": "0.3.1",
++                "source": str(COMPILER.resolve()),
++                "sha256": hashlib.sha256(COMPILER.read_bytes()).hexdigest(),
++            },
++            "router": {
++                "name": ROUTER_NAME,
++                "version": "2.0.0",
++                "source": str(self.router.resolve()),
++                "sha256": hashlib.sha256(self.router.read_bytes()).hexdigest(),
++            },
++            "source_spec": {
++                "source": str(self.spec.resolve()),
++                "sha256": hashlib.sha256(self.spec.read_bytes()).hexdigest(),
++            },
++            "nodes": compiled_nodes,
++        }
++
++    def compiled_plan(self):
++        self.router.write_text(textwrap.dedent("""\
++            #!/usr/bin/env python3
++            import json
++            print(json.dumps({
++                "route": "DIRECT",
++                "model": "gpt-5.6-terra",
++                "effort": "medium",
++                "model_effort_selectable": True,
++                "router_version": "2.0.0",
++                "decision_source": "heuristic",
++                "evidence_tier": "anecdotal",
++            }))
++        """))
++        self.router.chmod(0o755)
++        self.spec.write_text(json.dumps({
++            "schema_version": "codexchild.routing-spec.v1",
++            "surface": "codex",
++            "nodes": {
++                "worker": {
++                    "task": "Bounded worker task",
++                    "router_task": "Route a bounded worker task",
++                    "role": "implementation-producer",
++                    "axes": {
++                        "verifiable": "yes", "failcost": "mid",
++                        "volume": "low", "depth": "mid",
++                    },
++                    "axes_ext": {
++                        "handoff_cost": "high", "spec_readiness": "executable",
++                        "decomposability": "single", "context_dependency": "high",
++                        "verifier_available": "yes",
++                    },
++                }
++            },
++        }))
++        output = self.root / "compiled-plan-fixture.json"
++        completed = subprocess.run([
++            "python3", str(COMPILER), "--router", str(self.router),
++            "--spec", str(self.spec), "--output", str(output),
++        ], capture_output=True, text=True)
++        if completed.returncode != 0:
++            raise AssertionError(completed.stderr)
++        return json.loads(output.read_text())
++
++    def run(self, source, *, args=None, model_plan=None, env=None, resume_from=None):
++        script = self.cwd / "workflow.js"
++        script.write_text(textwrap.dedent(source))
++        command = [
++            "node", str(RUNNER),
++            "--script", str(script),
++            "--cwd", str(self.cwd),
++            "--state-dir", str(self.state_dir),
++            "--sandbox", "read-only",
++            "--codex-bin", str(self.codex_bin),
++            "--codex-home", str(self.codex_home),
++            "--args", json.dumps(args or {}, ensure_ascii=False),
++        ]
++        if model_plan is not None:
++            plan_path = self.cwd / "model-plan.json"
++            plan_path.write_text(json.dumps(model_plan, ensure_ascii=False))
++            command += ["--model-plan", str(plan_path)]
++        if resume_from is not None:
++            command += ["--resume-from", resume_from]
++        child_env = dict(os.environ, FAKE_CODEX_CALLS=str(self.calls_file))
++        child_env.update(env or {})
++        completed = subprocess.run(command, capture_output=True, text=True, env=child_env)
++        lines = [line for line in completed.stdout.splitlines() if line.strip()]
++        return completed, json.loads(lines[-1]) if lines else None
++
++
++class TestProvenanceContract(unittest.TestCase):
++    def test_compiler_emits_complete_recomputable_provenance(self):
++        fx = RepairFixture()
++        calls = fx.root / "router-calls.jsonl"
++        fx.router.write_text(textwrap.dedent("""\
++            #!/usr/bin/env python3
++            import json
++            print(json.dumps({
++                "route": "DIRECT",
++                "model": "gpt-5.6-terra",
++                "effort": "medium",
++                "model_effort_selectable": True,
++                "router_version": "2.0.0",
++                "decision_source": "heuristic",
++                "evidence_tier": "anecdotal",
++            }))
++        """))
++        fx.router.chmod(0o755)
++        fx.spec.write_text(json.dumps({
++            "schema_version": "codexchild.routing-spec.v1",
++            "surface": "codex",
++            "nodes": {
++                "worker": {
++                    "task": "Bounded worker task",
++                    "router_task": "Route a bounded worker task",
++                    "role": "implementation-producer",
++                    "axes": {
++                        "verifiable": "yes",
++                        "failcost": "mid",
++                        "volume": "low",
++                        "depth": "mid",
++                    },
++                    "axes_ext": {
++                        "handoff_cost": "high",
++                        "spec_readiness": "executable",
++                        "decomposability": "single",
++                        "context_dependency": "high",
++                        "verifier_available": "yes",
++                    },
++                }
++            },
++        }))
++        output = fx.root / "compiled-plan.json"
++        completed = subprocess.run([
++            "python3", str(COMPILER),
++            "--router", str(fx.router),
++            "--spec", str(fx.spec),
++            "--output", str(output),
++        ], capture_output=True, text=True, env={**os.environ, "FAKE_ROUTER_CALLS": str(calls)})
++
++        self.assertEqual(completed.returncode, 0, completed.stderr)
++        plan = json.loads(output.read_text())
++        self.assertEqual(plan["compiler"]["name"], COMPILER_NAME)
++        self.assertEqual(plan["compiler"]["version"], "0.3.1")
++        self.assertTrue(Path(plan["compiler"]["source"]).is_absolute())
++        self.assertEqual(plan["compiler"]["sha256"], hashlib.sha256(COMPILER.read_bytes()).hexdigest())
++        self.assertEqual(plan["router"]["version"], "2.0.0")
++        self.assertEqual(plan["router"]["sha256"], hashlib.sha256(fx.router.read_bytes()).hexdigest())
++        self.assertEqual(plan["source_spec"]["sha256"], hashlib.sha256(fx.spec.read_bytes()).hexdigest())
++        node = plan["nodes"]["worker"]
++        self.assertEqual(node["recommendation"]["task"], node["task"])
++        self.assertEqual(node["recommendation"]["role"], node["role"])
++        self.assertEqual(node["recommendation"]["model"], node["model"])
++        self.assertEqual(node["recommendation"]["effort"], node["effort"])
++        self.assertEqual(node["recommendation_sha256"], canonical_sha(node["recommendation"]))
++
++    def test_minimal_hand_authored_plan_fails_before_codex(self):
++        fx = RepairFixture()
++        completed, payload = fx.run("""
++            export const meta = { name: 'minimal', description: 'reject', phases: [] }
++            return await agent('must not execute', { name: 'worker' })
++        """, model_plan={
++            "schema_version": "codexchild.model-plan.v1",
++            "nodes": {"worker": {"model": "gpt-5.6-terra", "effort": "medium"}},
++        })
++        self.assertNotEqual(completed.returncode, 0)
++        self.assertEqual(payload["error"]["code"], "MODEL_PLAN_INVALID")
++        self.assertEqual(fx.calls(), [])
++
++    def test_missing_tampered_and_unknown_provenance_fail_before_codex(self):
++        mutations = {
++            "deleted compiler provenance": lambda fx, plan: plan.pop("compiler"),
++            "compiler hash mismatch": lambda fx, plan: plan["compiler"].__setitem__("sha256", "0" * 64),
++            "source spec bytes changed": lambda fx, plan: fx.spec.write_text("tampered\n"),
++            "recommendation payload changed": lambda fx, plan: plan["nodes"]["worker"]["recommendation"].__setitem__("model", "gpt-5.6-sol"),
++            "recommendation hash changed": lambda fx, plan: plan["nodes"]["worker"].__setitem__("recommendation_sha256", "f" * 64),
++            "unknown compiler identity": lambda fx, plan: plan["compiler"].__setitem__("name", "unknown-compiler"),
++            "unknown router identity": lambda fx, plan: plan["router"].__setitem__("name", "unknown-router"),
++        }
++        for label, mutate in mutations.items():
++            with self.subTest(label=label):
++                fx = RepairFixture()
++                plan = fx.plan()
++                mutate(fx, plan)
++                completed, payload = fx.run("""
++                    export const meta = { name: 'tamper', description: 'reject', phases: [] }
++                    return await agent('must not execute', { name: 'worker' })
++                """, model_plan=plan)
++                self.assertNotEqual(completed.returncode, 0)
++                self.assertEqual(payload["error"]["code"], "MODEL_PLAN_INVALID")
++                self.assertEqual(fx.calls(), [])
++
++    def test_plan_entry_must_match_recommendation_and_prototype_lookup_fails(self):
++        for mutation in (
++            lambda plan: plan["nodes"]["worker"].__setitem__("task", "Different task"),
++            lambda plan: plan["nodes"]["worker"].__setitem__("role", "different-role"),
++            lambda plan: plan["nodes"]["worker"].__setitem__("model", "gpt-5.6-sol"),
++            lambda plan: plan["nodes"]["worker"].__setitem__("effort", "high"),
++        ):
++            fx = RepairFixture()
++            plan = fx.plan()
++            mutation(plan)
++            completed, payload = fx.run("""
++                export const meta = { name: 'mismatch', description: 'reject', phases: [] }
++                return await agent('must not execute', { name: 'worker' })
++            """, model_plan=plan)
++            self.assertNotEqual(completed.returncode, 0)
++            self.assertEqual(payload["error"]["code"], "MODEL_PLAN_INVALID")
++            self.assertEqual(fx.calls(), [])
++
++        fx = RepairFixture()
++        completed, payload = fx.run("""
++            export const meta = { name: 'prototype', description: 'reject', phases: [] }
++            return await agent('must not execute', { name: 'toString' })
++        """, model_plan=fx.compiled_plan())
++        self.assertNotEqual(completed.returncode, 0)
++        self.assertEqual(payload["error"]["code"], "MODEL_PLAN_NODE_MISSING")
++        self.assertEqual(fx.calls(), [])
++
++    def test_coherent_hand_authored_plan_requires_replayable_generation_lineage(self):
++        fx = RepairFixture()
++        plan = fx.plan()
++        self.assertFalse(os.access(fx.router, os.X_OK))
++        self.assertNotEqual(json.loads(fx.spec.read_text()).get("schema_version"), "codexchild.routing-spec.v1")
++
++        completed, payload = fx.run("""
++            export const meta = { name: 'forged', description: 'reject', phases: [] }
++            return await agent('must not execute forged route', { name: 'worker' })
++        """, model_plan=plan)
++
++        self.assertNotEqual(completed.returncode, 0)
++        self.assertIsNotNone(payload)
++        assert payload is not None
++        self.assertFalse(payload["ok"])
++        self.assertEqual(payload["error"]["code"], "MODEL_PLAN_INVALID")
++        self.assertEqual(fx.calls(), [])
++
++    def test_valid_compiler_output_runs_and_resumes_exactly(self):
++        fx = RepairFixture()
++        fx.router.write_text(textwrap.dedent("""\
++            #!/usr/bin/env python3
++            import json
++            print(json.dumps({
++                "route": "DIRECT",
++                "model": "gpt-5.6-terra",
++                "effort": "medium",
++                "model_effort_selectable": True,
++                "router_version": "2.0.0",
++                "decision_source": "heuristic",
++                "evidence_tier": "anecdotal",
++            }))
++        """))
++        fx.router.chmod(0o755)
++        fx.spec.write_text(json.dumps({
++            "schema_version": "codexchild.routing-spec.v1",
++            "surface": "codex",
++            "nodes": {
++                "worker": {
++                    "task": "Bounded worker task",
++                    "router_task": "Route a bounded worker task",
++                    "role": "implementation-producer",
++                    "axes": {"verifiable": "yes", "failcost": "mid", "volume": "low", "depth": "mid"},
++                    "axes_ext": {
++                        "handoff_cost": "high", "spec_readiness": "executable",
++                        "decomposability": "single", "context_dependency": "high",
++                        "verifier_available": "yes",
++                    },
++                }
++            },
++        }))
++        output = fx.root / "compiled-plan.json"
++        compiled = subprocess.run([
++            "python3", str(COMPILER), "--router", str(fx.router),
++            "--spec", str(fx.spec), "--output", str(output),
++        ], capture_output=True, text=True)
++        self.assertEqual(compiled.returncode, 0, compiled.stderr)
++        plan = json.loads(output.read_text())
++        source = """
++            export const meta = { name: 'valid', description: 'run and resume', phases: [] }
++            return await agent('private bounded prompt', { name: 'worker' })
++        """
++        first, first_payload = fx.run(source, model_plan=plan)
++        self.assertEqual(first.returncode, 0, first.stderr)
++        resumed, resumed_payload = fx.run(source, model_plan=plan, resume_from=first_payload["runId"])
++        self.assertEqual(resumed.returncode, 0, resumed.stderr)
++        self.assertEqual(resumed_payload["cache"], {"hits": 1, "misses": 0})
++        self.assertEqual(len(fx.calls()), 1)
++
++
++class TestPromptLabelContract(unittest.TestCase):
++    def test_exact_raw_prompt_label_is_rejected_for_every_label_field(self):
++        cases = {
++            "name": ("distinctive-raw-prompt-canary", "distinctive-raw-prompt-canary"),
++            "task": ("distinctive-raw-prompt-canary", "distinctive-raw-prompt-canary"),
++            "role": ("distinctive-raw-prompt-canary", "distinctive-raw-prompt-canary"),
++            "model": ("distinctive-raw-prompt-canary", "distinctive-raw-prompt-canary"),
++            "effort": ("high", "high"),
++        }
++        for field, (prompt, label) in cases.items():
++            with self.subTest(field=field):
++                fx = RepairFixture()
++                options = {field: label}
++                completed, payload = fx.run("""
++                    export const meta = { name: 'labels', description: 'reject equality', phases: [] }
++                    return await agent(args.prompt, args.options)
++                """, args={"prompt": prompt, "options": options})
++                self.assertNotEqual(completed.returncode, 0)
++                self.assertEqual(payload["error"]["code"], "AGENT_LABEL_EQUALS_PROMPT")
++                self.assertEqual(fx.calls(), [])
++
++    def test_raw_prompt_substring_is_redacted_from_all_public_and_metadata_surfaces(self):
++        canary = "V031_RAW_PROMPT_CANARY_7f19d8"
++        fx = RepairFixture()
++        completed, payload = fx.run("""
++            export const meta = { name: 'labels', description: 'redact substrings', phases: [] }
++            return await agent(args.prompt, {
++              name: `worker-${args.prompt}-name`,
++              task: `task-${args.prompt}-task`,
++              role: `role-${args.prompt}-role`,
++              model: `model-${args.prompt}-model`,
++            })
++        """, args={"prompt": canary})
++        self.assertEqual(completed.returncode, 0, completed.stderr)
++        run_dir = Path(payload["runDir"])
++        command = next((run_dir / "transcripts").rglob("command.json"))
++        node = next((run_dir / "nodes").glob("node-*.json"))
++        surfaces = {
++            "stderr": completed.stderr,
++            "events": (run_dir / "events.jsonl").read_text(),
++            "live-status": (run_dir / "live-status.json").read_text(),
++            "command": command.read_text(),
++            "node": node.read_text(),
++            "run": (run_dir / "run.json").read_text(),
++            "result": (run_dir / "result.json").read_text(),
++        }
++        for surface, text in surfaces.items():
++            self.assertNotIn(canary, text, surface)
++        self.assertIn("[REDACTED]", surfaces["command"])
++
++    def test_invalid_option_error_does_not_echo_raw_prompt_to_result_or_stdout(self):
++        canary = "V031_INVALID_EFFORT_RAW_PROMPT_CANARY_4d39b2"
++        fx = RepairFixture()
++        completed, payload = fx.run("""
++            export const meta = { name: 'invalid-option', description: 'redact error', phases: [] }
++            return await agent(args.prompt, { effort: args.prompt })
++        """, args={"prompt": canary})
++
++        self.assertNotEqual(completed.returncode, 0)
++        self.assertIsNotNone(payload)
++        assert payload is not None
++        self.assertEqual(payload["error"]["code"], "AGENT_OPTIONS_INVALID")
++        run_dir = Path(payload["runDir"])
++        surfaces = {
++            "stdout": completed.stdout,
++            "stderr": completed.stderr,
++            "run": (run_dir / "run.json").read_text(),
++            "result": (run_dir / "result.json").read_text(),
++            "events": (run_dir / "events.jsonl").read_text(),
++            "live-status": (run_dir / "live-status.json").read_text(),
++        }
++        for path in (run_dir / "nodes").glob("*.json"):
++            surfaces[f"nodes/{path.name}"] = path.read_text()
++        for path in (run_dir / "transcripts").glob("*/command.json"):
++            surfaces[str(path.relative_to(run_dir))] = path.read_text()
++        for surface, text in surfaces.items():
++            self.assertNotIn(canary, text, surface)
++
++    def test_short_safe_task_phrase_inside_longer_prompt_is_preserved(self):
++        fx = RepairFixture()
++        task = "Implement bounded feature"
++        prompt = f"{task} using private details that stay out of metadata"
++        completed, payload = fx.run("""
++            export const meta = { name: 'safe-label', description: 'preserve phrase', phases: [] }
++            return await agent(args.prompt, { task: args.task })
++        """, args={"prompt": prompt, "task": task})
++        self.assertEqual(completed.returncode, 0, completed.stderr)
++        node = json.loads(next((Path(payload["runDir"]) / "nodes").glob("node-*.json")).read_text())
++        self.assertEqual(node["task"], task)
++
++
++class TestTrackedAgentContract(unittest.TestCase):
++    def test_unawaited_success_fails_closed_after_child_settles(self):
++        fx = RepairFixture()
++        completed, payload = fx.run("""
++            export const meta = { name: 'unawaited-success', description: 'contract', phases: [] }
++            agent('unawaited success')
++            return { workflow: 'returned early' }
++        """)
++        self.assertNotEqual(completed.returncode, 0)
++        self.assertFalse(payload["ok"])
++        self.assertEqual(payload["error"]["code"], "AGENT_RESULT_UNCONSUMED")
++        run_dir = Path(payload["runDir"])
++        events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text().splitlines()]
++        self.assertEqual(events[-1]["event"], "run_end")
++        self.assertEqual(events[-1]["status"], "failed")
++        self.assertIn("node_end", [event["event"] for event in events[:-1]])
++        self.assertEqual(json.loads((run_dir / "run.json").read_text())["status"], "failed")
++        self.assertEqual(json.loads((run_dir / "live-status.json").read_text())["status"], "failed")
++
++    def test_unawaited_failure_orders_node_failure_before_terminal_run_failure(self):
++        fx = RepairFixture()
++        completed, payload = fx.run("""
++            export const meta = { name: 'unawaited-failure', description: 'contract', phases: [] }
++            agent('unawaited failure')
++            return { workflow: 'returned early' }
++        """, env={"FAKE_CODEX_FAIL_PROMPT": "unawaited failure"})
++        self.assertNotEqual(completed.returncode, 0)
++        self.assertFalse(payload["ok"])
++        self.assertEqual(payload["error"]["code"], "AGENT_RESULT_UNCONSUMED")
++        run_dir = Path(payload["runDir"])
++        events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text().splitlines()]
++        self.assertEqual(events[-2]["event"], "node_failed")
++        self.assertEqual(events[-1]["event"], "run_end")
++        self.assertEqual(events[-1]["status"], "failed")
++        node = json.loads(next((run_dir / "nodes").glob("node-*.json")).read_text())
++        self.assertEqual(node["status"], "failed")
++        self.assertEqual(json.loads((run_dir / "run.json").read_text())["status"], "failed")
++        self.assertEqual(json.loads((run_dir / "live-status.json").read_text())["status"], "failed")
++        self.assertEqual(json.loads((run_dir / "result.json").read_text())["ok"], False)
++
++    def test_awaited_and_parallel_handled_calls_remain_compatible(self):
++        fx = RepairFixture()
++        completed, payload = fx.run("""
++            export const meta = { name: 'handled', description: 'compatibility', phases: [] }
++            const awaited = await agent('awaited success')
++            const slots = await parallel([
++              async () => agent('parallel success'),
++              async () => agent('parallel handled failure'),
++            ])
++            const piped = await pipeline([
++              async () => agent('pipeline first'),
++              async previous => `${previous}:pipeline second`,
++            ])
++            return { awaited, slots, piped }
++        """, env={"FAKE_CODEX_FAIL_PROMPT": "parallel handled failure"})
++        self.assertEqual(completed.returncode, 0, completed.stderr)
++        self.assertTrue(payload["ok"])
++        self.assertEqual(payload["result"]["slots"], ["fixture response", None])
++        self.assertEqual(payload["result"]["piped"], ["fixture response", "fixture response:pipeline second"])
++
++    def test_nested_dynamic_unconsumed_call_settles_before_failed_run_end(self):
++        for fail_prompt in (None, "third"):
++            with self.subTest(fail_prompt=fail_prompt):
++                fx = RepairFixture()
++                env = {
++                    "FAKE_CODEX_DELAYS": json.dumps({"first": 10, "second": 100, "third": 300}),
++                }
++                if fail_prompt is not None:
++                    env["FAKE_CODEX_FAIL_PROMPT"] = fail_prompt
++                completed, payload = fx.run("""
++                    export const meta = { name: 'nested-unconsumed', description: 'quiescence', phases: [] }
++                    agent('first').then(() => {
++                      agent('second').then(() => { agent('third') })
++                    })
++                    return { workflow: 'returned early' }
++                """, env=env)
++
++                self.assertNotEqual(completed.returncode, 0)
++                self.assertIsNotNone(payload)
++                assert payload is not None
++                self.assertFalse(payload["ok"])
++                self.assertEqual(payload["error"]["code"], "AGENT_RESULT_UNCONSUMED")
++                run_dir = Path(payload["runDir"])
++                events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text().splitlines()]
++                self.assertEqual(events[-1]["event"], "run_end")
++                self.assertEqual(events[-1]["status"], "failed")
++                self.assertEqual(json.loads((run_dir / "run.json").read_text())["status"], "failed")
++                self.assertEqual(json.loads((run_dir / "live-status.json").read_text())["status"], "failed")
++
++    def test_nested_dynamic_consumed_chain_reaches_quiescence_before_success(self):
++        fx = RepairFixture()
++        completed, payload = fx.run("""
++            export const meta = { name: 'nested-consumed', description: 'quiescence', phases: [] }
++            agent('first').then(() => {
++              agent('second').then(() => { agent('third').then(() => {}) })
++            })
++            return { workflow: 'returned early' }
++        """, env={
++            "FAKE_CODEX_DELAYS": json.dumps({"first": 10, "second": 100, "third": 300}),
++        })
++
++        self.assertEqual(completed.returncode, 0, completed.stderr)
++        self.assertIsNotNone(payload)
++        assert payload is not None
++        self.assertTrue(payload["ok"])
++        run_dir = Path(payload["runDir"])
++        events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text().splitlines()]
++        self.assertEqual(events[-1]["event"], "run_end")
++        self.assertEqual(events[-1]["status"], "success")
++        self.assertEqual(len(list((run_dir / "nodes").glob("node-*.json"))), 3)
++
++    def test_deferred_nested_agent_issuance_settles_before_terminal_run_end(self):
++        workflows = {
++            "promise-tick": """
++                agent('first').then(async () => {
++                  await Promise.resolve()
++                  await agent('late')
++                })
++            """,
++            "parallel-tick": """
++                agent('first').then(async () => {
++                  await parallel([async () => 1])
++                  await agent('late')
++                })
++            """,
++            "nested-promise": """
++                agent('first').then(() => {
++                  Promise.resolve().then(() => { agent('late').then(() => {}) })
++                })
++            """,
++        }
++        for name, body in workflows.items():
++            with self.subTest(name=name):
++                fx = RepairFixture()
++                source = "\n".join((
++                    f"export const meta = {{ name: '{name}', description: 'stable quiescence', phases: [] }}",
++                    textwrap.dedent(body).strip(),
++                    "return { workflow: 'returned early' }",
++                ))
++                completed, payload = fx.run(source, env={
++                    "FAKE_CODEX_DELAYS": json.dumps({"first": 10, "late": 100}),
++                })
++
++                self.assertEqual(completed.returncode, 0, completed.stderr)
++                self.assertIsNotNone(payload)
++                assert payload is not None
++                self.assertTrue(payload["ok"])
++                run_dir = Path(payload["runDir"])
++                events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text().splitlines()]
++                self.assertEqual(len(fx.calls()), 2)
++                self.assertEqual(len(list((run_dir / "nodes").glob("node-*.json"))), 2)
++                self.assertEqual(events[-1]["event"], "run_end")
++                self.assertEqual(events[-1]["status"], "success")
++
++    def test_deferred_agent_callback_failure_is_durable_and_terminal(self):
++        fx = RepairFixture()
++        completed, payload = fx.run("""
++            export const meta = { name: 'deferred-failure', description: 'stable quiescence', phases: [] }
++            agent('first').then(async () => {
++              await parallel([async () => 1])
++              await agent('late')
++            })
++            return { workflow: 'returned early' }
++        """, env={
++            "FAKE_CODEX_DELAYS": json.dumps({"first": 10, "late": 100}),
++            "FAKE_CODEX_FAIL_PROMPT": "late",
++        })
++
++        self.assertNotEqual(completed.returncode, 0)
++        self.assertIsNotNone(payload)
++        assert payload is not None
++        self.assertFalse(payload["ok"])
++        self.assertEqual(payload["error"]["code"], "AGENT_CALLBACK_FAILED")
++        run_dir = Path(payload["runDir"])
++        events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text().splitlines()]
++        self.assertEqual(len(fx.calls()), 2)
++        self.assertEqual(len(list((run_dir / "nodes").glob("node-*.json"))), 2)
++        self.assertEqual(events[-2]["event"], "node_failed")
++        self.assertEqual(events[-1]["event"], "run_end")
++        self.assertEqual(events[-1]["status"], "failed")
++        self.assertFalse(json.loads((run_dir / "result.json").read_text())["ok"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_meta.py b/tests/test_meta.py
+index c0e6fb2..e6a0ab2 100644
+--- a/tests/test_meta.py
++++ b/tests/test_meta.py
+@@ -12,6 +12,7 @@ class TestMeta(unittest.TestCase):
+         self.assertTrue((ROOT / p["source"] / ".claude-plugin/plugin.json").exists())
+         manifest = json.loads((ROOT / p["source"] / ".claude-plugin/plugin.json").read_text())
+         self.assertEqual(p["version"], manifest["version"])
++        self.assertEqual(p["version"], "0.3.1")
+ 
+     def test_plugin_json_fields(self):
+         pj = json.loads((ROOT / "plugins/graph-run/.claude-plugin/plugin.json").read_text())
+@@ -27,11 +28,16 @@ class TestMeta(unittest.TestCase):
+             self.assertIn(key, codex)
+         self.assertEqual(codex["name"], claude["name"])
+         self.assertEqual(codex["version"], claude["version"])
++        self.assertEqual(codex["version"], "0.3.1")
+         self.assertEqual(codex["skills"], "./skills/")
+ 
+     def test_agents_marketplace_mirror(self):
+         a = json.loads((ROOT / ".agents/plugins/marketplace.json").read_text())
+         self.assertEqual(a["plugins"][0]["source"]["path"], "./plugins/graph-run")
+ 
++    def test_public_docs_name_current_release(self):
++        self.assertIn("0.3.1", (ROOT / "README.md").read_text())
++        self.assertIn("## 0.3.1", (ROOT / "CHANGELOG.md").read_text())
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/test_references.py b/tests/test_references.py
+index dd9aebd..d8c56dd 100644
+--- a/tests/test_references.py
++++ b/tests/test_references.py
+@@ -37,11 +37,15 @@ class TestRefs(unittest.TestCase):
+         for text in (
+             "Claude Code", "Codex", "codex_runner.mjs", "codex_model_plan.py",
+             "--model-plan", "model_requested", "requested_not_verified",
++            "recommendation_sha256", "AGENT_RESULT_UNCONSUMED",
++            "AGENT_CALLBACK_FAILED", "AGENT_CALLS_CLOSED", "same-UID",
+         ):
+             self.assertIn(text, tool_rules)
+         for text in (
+             "Claude Code", "Codex", "codex_runner.mjs", "model-plan.json",
+             "modelPlanHash", "events.jsonl", "live-status.json",
++            "recommendation_sha256", "AGENT_RESULT_UNCONSUMED",
++            "AGENT_CALLBACK_FAILED", "AGENT_CALLS_CLOSED", "same-UID",
+         ):
+             self.assertIn(text, state_contract)
+         for text in ("journal.jsonl", "result.json", "cache.jsonl", "transcripts"):

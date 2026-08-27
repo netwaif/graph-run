@@ -1,0 +1,90 @@
+{
+  "schema_version": "codexchild.v031-r4-verification-receipt.v1",
+  "created_at": "2026-08-25T03:01:02Z",
+  "status": "READY_FOR_MULTIAGENT_R4_REVIEW",
+  "base_head": "c3dc59750024b23919912839b03d15e322686df5",
+  "release": "0.3.1",
+  "commit_created": false,
+  "push_performed": false,
+  "canonical_install_updated": false,
+  "canonical_install_version": "0.3.0",
+  "tracked_diff_sha256": "3b5097a09f89d92cfd5300c272f873259d3cc4640f806047cdbd9e7430dca0b6",
+  "runner_sha256": "10829d30b1b46406a69a9fe34c1bbe6085845cc762c17554a021649280d491ef",
+  "compiler_sha256": "4cec71cb5cd2c05f0938e1c26451a4ac849983a4276d0aec95fafe362a3748fe",
+  "repair_test_sha256": "07f217310871c37aba759c7ccbf5dfedf996586d433a2789005feda90c88c019",
+  "reference_test_sha256": "f4591fc0fa3f2aa3823a139435cd4a5e873dd198c8530e0e29918ebbd448cd15",
+  "tests": {
+    "full_command": "bash tests/run.sh",
+    "full_suite": "ALL TESTS PASS",
+    "python": 81,
+    "node_blocks": "PASS",
+    "targeted_v031": 17,
+    "deferred_success_variants": 3,
+    "deferred_failure_variant": "PASS_DURABLE_AGENT_CALLBACK_FAILED",
+    "git_diff_check": "PASS"
+  },
+  "syntax": {
+    "node_check": "PASS",
+    "python_compile": "PASS",
+    "json_manifests": "PASS",
+    "version_parity": "0.3.1_ALL_EQUAL"
+  },
+  "clean_archive": {
+    "status": "PASS",
+    "verified_files": 39,
+    "overlays": 15,
+    "mismatches": [],
+    "manifest_sha256": "9dc83777a4bfb8b251051bc471c275f11cf0929f99b9bc85b33c6a909d955745",
+    "receipt": "reports/codexchild-v0.3.1/CLEAN_ARCHIVE_R4_RECEIPT.json",
+    "receipt_sha256": "c13bb77205f8144290de5c7d83130e92f1338ab3b92dea23b0d8c8393d86a5cb"
+  },
+  "actual_provider": {
+    "status": "PASS_READ_ONLY_FIRST_AND_EXACT_RESUME",
+    "first_run_id": "gr_20260825025806609_ec0cd0d6",
+    "resume_run_id": "gr_20260825025812215_8fdfcfb2",
+    "first_cache": {
+      "hits": 0,
+      "misses": 1
+    },
+    "resume_cache": {
+      "hits": 1,
+      "misses": 0
+    },
+    "resume_node_activity_count": 0,
+    "sandbox": "read-only",
+    "external_side_effect": false,
+    "receipt": "reports/codexchild-v0.3.1/smoke-r4/SMOKE_R4_RECEIPT.json",
+    "receipt_sha256": "80427d0d6d425c94e1d8288fe3a547b892b0323df12e7e98dfcbcc199615c785"
+  },
+  "security": {
+    "status": "PASS",
+    "added_line_secret_hits": 0,
+    "artifact_secret_hits": 0,
+    "shell_true_hits": 0,
+    "raw_unhandled_reason_storage_hits": 0,
+    "receipt": "reports/codexchild-v0.3.1/SECURITY_R4_RECEIPT.json",
+    "receipt_sha256": "69d32048b69bdec63fbb93bd5ee10a16d0a3e3aff014710e7659de885a751187"
+  },
+  "r3_fanin": {
+    "agy_compat": "PASS",
+    "grok_adversarial": "REJECT_EXTRA_TICK_PARALLEL_CALLBACK",
+    "grok_route_id": "route_52ee235ec1c300fb6dfa2ba6"
+  },
+  "r4_repair": {
+    "root_cause": "parallel() adds multiple Promise microtasks after the settled child batch, allowing a deferred agent() to be issued after the old quiescence loop returned",
+    "stable_quiescence": "settle all issued children, yield through the next event-loop turn, repeat until issued count remains stable",
+    "terminal_latch": "agent() rejects with AGENT_CALLS_CLOSED before node_queued after settlement closes",
+    "async_callback_failure": "workflow-scope unhandled rejection is counted without retaining raw reason and becomes durable AGENT_CALLBACK_FAILED",
+    "terminal_event_last": "PASS for Promise.resolve, parallel, nested Promise, and deferred child failure variants"
+  },
+  "compatibility": {
+    "parallel_handled_failure_null": "PASS",
+    "pipeline": "PASS",
+    "exact_resume": "PASS",
+    "prototype_own_property": "PASS",
+    "requested_observed_split": "PASS",
+    "claude_workflow_source": "UNCHANGED_SOURCE_PATH"
+  },
+  "trust_boundary": "LOCAL_SAME_UID_REPRODUCIBILITY_NOT_CRYPTOGRAPHIC_SIGNER",
+  "raw_secret_recorded": false
+}

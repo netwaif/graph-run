@@ -1,0 +1,56 @@
+{
+  "schema_version": "codexchild.v031-verification-receipt.v2",
+  "status": "READY_FOR_MULTIAGENT_REVIEW",
+  "base_head": "c3dc59750024b23919912839b03d15e322686df5",
+  "commit_created": false,
+  "push_performed": false,
+  "canonical_install_updated": false,
+  "release": "0.3.1",
+  "tracked_diff_sha256": "3576eb6306148da34fabb697cb96484e27cfa4b5fb4e6756593aa5df3556cb62",
+  "runner_sha256": "63b8f85ae987b01bdabdb9cd49151aea0aea588a5c2d508219389a8fa6c36cda",
+  "compiler_sha256": "4cec71cb5cd2c05f0938e1c26451a4ac849983a4276d0aec95fafe362a3748fe",
+  "repair_test_sha256": "da83fa348bc8ba947e9d0e8acde1d166f95405398c7e1af0376f57b42bed86be",
+  "clean_archive": {
+    "status": "PASS",
+    "files": 39,
+    "overlays": 15,
+    "mismatches": [],
+    "manifest_sha256": "c35a9371b1d6aa6f6c204a511817747313c96ec750d2a55f9e407061bf93ccca"
+  },
+  "tests": {
+    "python": 79,
+    "node_blocks": "PASS",
+    "full_suite": "ALL TESTS PASS",
+    "targeted_v031": 15,
+    "git_diff_check": "PASS"
+  },
+  "syntax": {
+    "node_check": "PASS",
+    "python_compile": "PASS",
+    "json_manifests": "PASS",
+    "version_parity": "0.3.1_ALL_EQUAL"
+  },
+  "security": {
+    "added_line_scan": "ZERO_HITS",
+    "production_prompt_canary": "ZERO_HITS",
+    "shell_true": "ZERO_HITS",
+    "raw_secret_recorded": false
+  },
+  "blockers_closed": {
+    "invalid_option_prompt_echo": "caller value omitted; all public/durable test surfaces clean",
+    "coherent_forged_provenance": "declared compiler/router/spec replay required and semantic plan equality enforced before child execution",
+    "nested_dynamic_issuance": "issued calls settle in batches to quiescence; terminal run_end remains last; unconsumed nested success/failure fail closed"
+  },
+  "compatibility": {
+    "parallel_handled_failure_null": "PASS",
+    "pipeline": "PASS",
+    "exact_resume": "PASS",
+    "prototype_own_property": "PASS",
+    "requested_observed_split": "PASS",
+    "claude_workflow_source": "UNCHANGED_SOURCE_PATH"
+  },
+  "smoke_receipt": "reports/codexchild-v0.3.1/smoke/SMOKE_RECEIPT.json",
+  "smoke_receipt_sha256": "21b18314cf6a9969fb03291655b68450b3a474615bec4e2aa7fabb976e09b681",
+  "actual_provider": "PASS_READ_ONLY_FIRST_AND_EXACT_RESUME",
+  "trust_boundary": "LOCAL_SAME_UID_REPRODUCIBILITY_NOT_CRYPTOGRAPHIC_SIGNER"
+}

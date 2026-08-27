@@ -1,0 +1,24 @@
+{
+  "applied_patches": [
+    "0001-feat-add-Codex-native-graph-runtime.patch",
+    "0002-feat-add-CodexChild-model-plans-and-live-view.patch",
+    "0003-verified-feat-harden-CodexChild-v0.3.1.patch"
+  ],
+  "base": "master",
+  "expected_head": "7206d328c41c8e269dced55c69e66c13cc67574b",
+  "fresh_clone": "/private/tmp/graph-run-v031-handoff.c6me7y6b/repo",
+  "head": "16f358e1187fbadaf53f8e59764d3143e17f2569",
+  "head_exact": false,
+  "head_exact_required": false,
+  "expected_tree": "e05cd11de892cc8998b93e0a814af0ad7faa769d",
+  "tree": "e05cd11de892cc8998b93e0a814af0ad7faa769d",
+  "tree_exact": true,
+  "marker": "ALL TESTS PASS",
+  "node_blocks": "PASS",
+  "python_tests": 81,
+  "schema_version": "codexchild.v031-maintainer-handoff-verify.v1",
+  "status": "PASS",
+  "test_exit_code": 0,
+  "test_output": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.1/maintainer-handoff/FRESH_APPLY_TEST_OUTPUT.txt",
+  "test_output_sha256": "e6641bac836f15b97ac192d42f93cc52c09d8020e9d6f5969e6f02c55af74176"
+}

@@ -1,0 +1,27 @@
+{
+  "schema_version": "codexchild.red-test-receipt.v1",
+  "captured_at": "2026-08-25T00:36:01Z",
+  "head": "c3dc59750024b23919912839b03d15e322686df5",
+  "command": [
+    "python3",
+    "tests/test_codexchild_v031_repair.py"
+  ],
+  "exit_code": 1,
+  "summary": {
+    "tests_run": 11,
+    "failures": 17,
+    "errors": 1,
+    "blocker_1_red": true,
+    "blocker_2_red": true,
+    "blocker_3_red": true
+  },
+  "production_unchanged": true,
+  "production_sha256": {
+    "plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs": "d15451cb6be4718aab0658b871f74fea1c1abd5c59c010300087fc6cced481c2",
+    "plugins/graph-run/skills/graph-run/scripts/codex_model_plan.py": "d13d9e9c7490a689e2f7167caeb1fb5484d31c157d1d3f0d4b1e9ac20db06833"
+  },
+  "production_sha_matches_head": true,
+  "test_sha256": "7c64e6d7240a50e9a5ba8a4197f649450f3fa16fc1cf0c84f2404f8c81d6772b",
+  "output": "reports/codexchild-v0.3.1/RED_TEST_OUTPUT.txt",
+  "output_sha256": "1172ef6ea20391771bf1779168aa394421001452f91bddba3b86ce9707b7e0fd"
+}

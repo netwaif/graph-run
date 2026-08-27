@@ -1,0 +1,41 @@
+{
+  "args_sha256": "53183fe5ac352df7d369cace40cd02cf5145e5d68fa6bc506b333b46597660b7",
+  "channels": {
+    "first_stderr": {
+      "path": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.0/smoke/parent-first.stderr.txt",
+      "sha256": "b60a32f4077e657cb381d8f4e7bbb947bfbd972307043f83d9c8dd167e093274"
+    },
+    "first_stdout": {
+      "path": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.0/smoke/parent-first.stdout.jsonl",
+      "sha256": "c2caef65cc2896c74a60098e7cb372fa576312cb1ed41229ee3ce069f43cc657"
+    },
+    "resume_stderr": {
+      "path": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.0/smoke/parent-resume.stderr.txt",
+      "sha256": "b3deab5348e78eb455374ad90e92aa51635e7a51465c33036be1869af4502bd2"
+    },
+    "resume_stdout": {
+      "path": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.0/smoke/parent-resume.stdout.jsonl",
+      "sha256": "cce96df43d3f7b5866f4a7f6854c357fa6c857c2e139721c158efd56548ce597"
+    }
+  },
+  "first_cache": {
+    "hits": 0,
+    "misses": 1
+  },
+  "first_run_id": "gr_20260824172706360_5b730fd4",
+  "model_plan_sha256": "552bf41b35bac9f10ad639df2b93ff3ab9832a53826c681ae48aa172289e9bd9",
+  "observation_status": "requested_not_verified",
+  "resume_cache": {
+    "hits": 1,
+    "misses": 0
+  },
+  "resume_run_id": "gr_20260824172709955_a664c03d",
+  "runner_sha256": "d15451cb6be4718aab0658b871f74fea1c1abd5c59c010300087fc6cced481c2",
+  "runner_version": "0.3.0",
+  "schema_version": "codexchild.parent-channel-receipt.v1",
+  "status": "PASS",
+  "stderr_live_view": true,
+  "stderr_prompt_and_result_leak": false,
+  "stdout_single_json_line": true,
+  "workflow_sha256": "ed22359f74e85082b5091b261ab11a96a7a27d68534a1421cd397c845bc3c437"
+}

@@ -1,0 +1,23 @@
+{
+  "authoritative": {
+    "first_run_id": "gr_20260824172706360_5b730fd4",
+    "parent_channel_receipt": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.0/smoke/PARENT_CHANNEL_RECEIPT.json",
+    "parent_channel_receipt_sha256": "6dc28c7e096cc73c1f854157a14a85a3a8867a5a0aff9d2f25b41ee8a0f285c0",
+    "resume_run_id": "gr_20260824172709955_a664c03d"
+  },
+  "model_plan_sha256": "552bf41b35bac9f10ad639df2b93ff3ab9832a53826c681ae48aa172289e9bd9",
+  "runner_sha256": "d15451cb6be4718aab0658b871f74fea1c1abd5c59c010300087fc6cced481c2",
+  "runner_version": "0.3.0",
+  "schema_version": "codexchild.smoke-manifest.v1",
+  "status": "PASS",
+  "superseded_run_ids": [
+    "gr_20260824162526444_314a425d",
+    "gr_20260824162615226_55e34cf2",
+    "gr_20260824163215748_709d3e0f",
+    "gr_20260824163228541_97531bfe",
+    "gr_20260824163918781_603f9db1",
+    "gr_20260824163922608_1903c851",
+    "gr_20260824164740438_9e89f12b",
+    "gr_20260824164744043_7dd95806"
+  ]
+}

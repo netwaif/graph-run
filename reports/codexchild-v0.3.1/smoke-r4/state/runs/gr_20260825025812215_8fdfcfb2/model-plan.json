@@ -1,0 +1,44 @@
+{
+  "compiler": {
+    "name": "graph-run-codex-model-plan",
+    "sha256": "4cec71cb5cd2c05f0938e1c26451a4ac849983a4276d0aec95fafe362a3748fe",
+    "source": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/plugins/graph-run/skills/graph-run/scripts/codex_model_plan.py",
+    "version": "0.3.1"
+  },
+  "nodes": {
+    "smoke": {
+      "effort": "low",
+      "effort_observed": null,
+      "effort_requested": "low",
+      "model": "gpt-5.6-luna",
+      "model_observed": null,
+      "model_requested": "gpt-5.6-luna",
+      "observation_status": "requested_not_verified",
+      "recommendation": {
+        "decision_source": "heuristic",
+        "effort": "low",
+        "evidence_tier": "anecdotal",
+        "model": "gpt-5.6-luna",
+        "model_effort_selectable": true,
+        "role": "mechanical",
+        "route": "DIRECT",
+        "router_version": "2.0.0",
+        "task": "Read-only provider smoke"
+      },
+      "recommendation_sha256": "7f4333d64c56f001647f252bf7b86242dc982f2569e7dda8b6282df6af0c9474",
+      "role": "mechanical",
+      "task": "Read-only provider smoke"
+    }
+  },
+  "router": {
+    "name": "cross-vendor-model-effort-router",
+    "sha256": "6440b9fb7929b49889fbd77f9d897e1f7eb54c7fffa9612d7575ebaf9e5519d3",
+    "source": "/Users/gimsuyeong/.agents/skills/cross-vendor-model-effort-router/router.py",
+    "version": "2.0.0"
+  },
+  "schema_version": "codexchild.model-plan.v1",
+  "source_spec": {
+    "sha256": "3d161d2f566d5b6b3e8e75214731429b327b95c367aa38fe4fcc9ce1d0d84890",
+    "source": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.1/smoke-r4/routing-spec.json"
+  }
+}

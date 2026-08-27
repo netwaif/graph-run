@@ -1,0 +1,163 @@
+{
+  "schema_version": "codexchild.repair-receipt.v1",
+  "created_at": "2026-08-25T00:44:32Z",
+  "updated_at": "2026-08-25T00:46:04Z",
+  "release": "0.3.1",
+  "final_state": "READY_FOR_INDEPENDENT_REVIEW",
+  "base_head": "c3dc59750024b23919912839b03d15e322686df5",
+  "current_head": "c3dc59750024b23919912839b03d15e322686df5",
+  "commit_created": false,
+  "push_performed": false,
+  "reports_tracked": false,
+  "trust_boundary": "LOCAL_SAME_UID_INTEGRITY_NOT_CRYPTOGRAPHIC_SIGNER",
+  "red": {
+    "command": "python3 tests/test_codexchild_v031_repair.py",
+    "exit_code": 1,
+    "tests_run": 11,
+    "failures": 17,
+    "errors": 1,
+    "all_three_blocker_classes_reproduced": true,
+    "production_unchanged_at_capture": true,
+    "output": "reports/codexchild-v0.3.1/RED_TEST_OUTPUT.txt",
+    "output_sha256": "1172ef6ea20391771bf1779168aa394421001452f91bddba3b86ce9707b7e0fd",
+    "receipt": "reports/codexchild-v0.3.1/RED_TEST_RECEIPT.json",
+    "receipt_sha256": "a0cf74027346087a0f41109cdcf8a1f9648ba95cbfc046dbef1a079a785a5326"
+  },
+  "implementation": {
+    "compiler_sha256": "4cec71cb5cd2c05f0938e1c26451a4ac849983a4276d0aec95fafe362a3748fe",
+    "runner_sha256": "affbf03909232e49f3c7ceb2c4e047c85a05a45e92e545746832ad6bc6eb6324",
+    "repair_test_sha256": "7c64e6d7240a50e9a5ba8a4197f649450f3fa16fc1cf0c84f2404f8c81d6772b",
+    "tracked_diff_sha256": "de6288c237fb766c1491431b84b16b2ca412fa605cc14f4d5013e43c72a9c671",
+    "model_plan": {
+      "schema_version": "codexchild.model-plan.v1",
+      "compiler_identity_required": "graph-run-codex-model-plan@0.3.1",
+      "router_identity_required": "cross-vendor-model-effort-router",
+      "declared_source_bytes_rehashed": [
+        "compiler",
+        "router",
+        "source_spec"
+      ],
+      "recommendation_canonical_json_rehashed": true,
+      "plan_entry_payload_fields_compared": [
+        "task",
+        "role",
+        "model",
+        "effort"
+      ],
+      "prototype_lookup_uses_own_property": true
+    },
+    "prompt_labels": {
+      "exact_prompt_label_rejected": true,
+      "whole_prompt_substring_redacted": true,
+      "short_safe_phrase_preserved": true,
+      "checked_surfaces": [
+        "stderr",
+        "events.jsonl",
+        "live-status.json",
+        "command.json",
+        "node metadata",
+        "run metadata",
+        "result metadata"
+      ]
+    },
+    "tracked_agents": {
+      "issued_calls_settled_before_terminal_state": true,
+      "unconsumed_success_fails_closed": true,
+      "unconsumed_failure_fails_closed": true,
+      "node_failed_precedes_failed_run_end": true,
+      "parallel_handled_failure_remains_null": true,
+      "pipeline_and_exact_resume_compatible": true
+    }
+  },
+  "verification": {
+    "targeted_green": {
+      "command": "python3 tests/test_codexchild_v031_repair.py && python3 tests/test_codex_model_plan.py && python3 tests/test_codex_runner.py",
+      "result": "PASS",
+      "python_tests": 29
+    },
+    "worktree_full_suite": {
+      "command": "bash tests/run.sh",
+      "result": "PASS",
+      "python_tests": 75,
+      "node_blocks": "PASS",
+      "marker": "ALL TESTS PASS"
+    },
+    "clean_tree_suite": {
+      "result": "PASS",
+      "method": "git archive HEAD extracted to a fresh /private/tmp directory, then every git ls-files working-tree byte plus tests/test_codexchild_v031_repair.py overlaid explicitly; reports excluded; no commit created",
+      "archive_tree": "/private/tmp/graph-run-v031-final2-archive.eDYbdH",
+      "source_manifest_sha256": "4a0bb633a9050c1ea8f1396aecf69586542cce243d0fce014b9354cb5a33a328",
+      "archive_manifest_sha256": "4a0bb633a9050c1ea8f1396aecf69586542cce243d0fce014b9354cb5a33a328",
+      "command": "bash tests/run.sh",
+      "python_tests": 75,
+      "node_blocks": "PASS",
+      "marker": "ALL TESTS PASS"
+    },
+    "git_diff_check": "PASS",
+    "python_ast": {
+      "result": "PASS",
+      "files": 11
+    },
+    "node_syntax": {
+      "result": "PASS",
+      "standard_files": 3,
+      "workflow_dialect_files": 1
+    },
+    "json_parse": {
+      "result": "PASS",
+      "files": 6
+    },
+    "added_line_scans": {
+      "hardcoded_credentials_or_private_key": "ZERO_HITS",
+      "shell_true": "ZERO_HITS",
+      "eval_or_exec_call": "ZERO_HITS",
+      "unsafe_pickle": "ZERO_HITS",
+      "raw_prompt_canary_production_or_public_docs": "ZERO_HITS",
+      "raw_prompt_canary_test_fixture": "ONE_EXPLAINED_DEFINITION_HIT"
+    },
+    "scope_allowlist": "PASS",
+    "claude_workflow_compatibility": "SOURCE_PATH_UNCHANGED_AND_REPOSITORY_TESTS_PASS; REAL_CLAUDE_WORKFLOW_RUNTIME_NOT_INVOKED",
+    "node_dependency_posture": "BUILTINS_ONLY",
+    "child_spawn_shell": false
+  },
+  "changed_scope": [
+    ".claude-plugin/marketplace.json",
+    "CHANGELOG.md",
+    "README.md",
+    "plugins/graph-run/.claude-plugin/plugin.json",
+    "plugins/graph-run/.codex-plugin/plugin.json",
+    "plugins/graph-run/skills/graph-run/SKILL.md",
+    "plugins/graph-run/skills/graph-run/references/state-contract.md",
+    "plugins/graph-run/skills/graph-run/references/tool-rules.md",
+    "plugins/graph-run/skills/graph-run/scripts/codex_model_plan.py",
+    "plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs",
+    "tests/test_codex_model_plan.py",
+    "tests/test_codex_runner.py",
+    "tests/test_codexchild_v031_repair.py",
+    "tests/test_meta.py",
+    "tests/test_references.py"
+  ],
+  "forbidden_effects": {
+    "vibecoding_task_workflows": false,
+    "canonical_codex_install": false,
+    "git_remote": false,
+    "a8": false,
+    "db_or_vault": false,
+    "telegram": false,
+    "external_service": false,
+    "commit": false,
+    "push": false,
+    "pull_request": false,
+    "deploy": false
+  },
+  "pocock_6": {
+    "S1_grill_me": "PASS: strict source-byte validation, canonical recommendation hashing, and terminal settlement were selected as the smallest direct contracts",
+    "S2_ubiquitous_language": "PASS: provenance, recommendation, public label, issued call, consumed call, and terminal run status are consistent across code, tests, and docs",
+    "S3_tdd": "PASS: all three blocker classes reproduced against unchanged production before production edits; RED output and receipt preserved",
+    "S4_deep_modules": "PASS: compiler emits one plan contract and runner validation/settlement helpers hide implementation detail from workflow scripts",
+    "S5_grey_box_delegation": "PASS: serial single-writer route chosen because shared runner state and RED ordering couple the work; independent review remained the evaluator source",
+    "S6_daily_design_investment": "PASS: targeted, full, clean-tree, diff, syntax, security, scope, and receipt verification executed",
+    "threshold": "6/6_PASS",
+    "commit_or_push_allowed_by_mission": false
+  }
+}

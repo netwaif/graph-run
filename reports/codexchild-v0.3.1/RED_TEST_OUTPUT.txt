@@ -1,0 +1,167 @@
+FFFFFF.EFFFFFFFFF..FF
+======================================================================
+ERROR: test_compiler_emits_complete_recomputable_provenance (__main__.TestProvenanceContract.test_compiler_emits_complete_recomputable_provenance)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 195, in test_compiler_emits_complete_recomputable_provenance
+    self.assertEqual(plan["compiler"]["name"], COMPILER_NAME)
+                     ~~~~^^^^^^^^^^^^
+KeyError: 'compiler'
+
+======================================================================
+FAIL: test_exact_raw_prompt_label_is_rejected_for_every_label_field (__main__.TestPromptLabelContract.test_exact_raw_prompt_label_is_rejected_for_every_label_field) (field='name')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 341, in test_exact_raw_prompt_label_is_rejected_for_every_label_field
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_exact_raw_prompt_label_is_rejected_for_every_label_field (__main__.TestPromptLabelContract.test_exact_raw_prompt_label_is_rejected_for_every_label_field) (field='task')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 341, in test_exact_raw_prompt_label_is_rejected_for_every_label_field
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_exact_raw_prompt_label_is_rejected_for_every_label_field (__main__.TestPromptLabelContract.test_exact_raw_prompt_label_is_rejected_for_every_label_field) (field='role')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 341, in test_exact_raw_prompt_label_is_rejected_for_every_label_field
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_exact_raw_prompt_label_is_rejected_for_every_label_field (__main__.TestPromptLabelContract.test_exact_raw_prompt_label_is_rejected_for_every_label_field) (field='model')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 341, in test_exact_raw_prompt_label_is_rejected_for_every_label_field
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_exact_raw_prompt_label_is_rejected_for_every_label_field (__main__.TestPromptLabelContract.test_exact_raw_prompt_label_is_rejected_for_every_label_field) (field='effort')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 341, in test_exact_raw_prompt_label_is_rejected_for_every_label_field
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_raw_prompt_substring_is_redacted_from_all_public_and_metadata_surfaces (__main__.TestPromptLabelContract.test_raw_prompt_substring_is_redacted_from_all_public_and_metadata_surfaces)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 371, in test_raw_prompt_substring_is_redacted_from_all_public_and_metadata_surfaces
+    self.assertNotIn(canary, text, surface)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'V031_RAW_PROMPT_CANARY_7f19d8' unexpectedly found in 'CodexChild Run gr_20260825003508396_43363a22\nNODE\tTASK\tROLE\tMODEL_REQ\tEFFORT_REQ\tMODEL_OBS\tEFFORT_OBS\tOBS_STATUS\tSTATUS\tELAPSED\nnode-0001\ttask-V031_RAW_PROMPT_CANARY_7f19d8-task\trole-V031_RAW_PROMPT_CANARY_7f19d8-role\tmodel-V031_RAW_PROMPT_CANARY_7f19d8-model\t-\t-\t-\trequested_not_verified\tqueued\t0ms\nnode-0001\ttask-V031_RAW_PROMPT_CANARY_7f19d8-task\trole-V031_RAW_PROMPT_CANARY_7f19d8-role\tmodel-V031_RAW_PROMPT_CANARY_7f19d8-model\t-\t-\t-\trequested_not_verified\trunning\t0ms\nnode-0001\ttask-V031_RAW_PROMPT_CANARY_7f19d8-task\trole-V031_RAW_PROMPT_CANARY_7f19d8-role\tmodel-V031_RAW_PROMPT_CANARY_7f19d8-model\t-\t-\t-\trequested_not_verified\tdone\t170ms\n' : stderr
+
+======================================================================
+FAIL: test_minimal_hand_authored_plan_fails_before_codex (__main__.TestProvenanceContract.test_minimal_hand_authored_plan_fails_before_codex)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 218, in test_minimal_hand_authored_plan_fails_before_codex
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_missing_tampered_and_unknown_provenance_fail_before_codex (__main__.TestProvenanceContract.test_missing_tampered_and_unknown_provenance_fail_before_codex) (label='deleted compiler provenance')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 241, in test_missing_tampered_and_unknown_provenance_fail_before_codex
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_missing_tampered_and_unknown_provenance_fail_before_codex (__main__.TestProvenanceContract.test_missing_tampered_and_unknown_provenance_fail_before_codex) (label='compiler hash mismatch')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 241, in test_missing_tampered_and_unknown_provenance_fail_before_codex
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_missing_tampered_and_unknown_provenance_fail_before_codex (__main__.TestProvenanceContract.test_missing_tampered_and_unknown_provenance_fail_before_codex) (label='source spec bytes changed')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 241, in test_missing_tampered_and_unknown_provenance_fail_before_codex
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_missing_tampered_and_unknown_provenance_fail_before_codex (__main__.TestProvenanceContract.test_missing_tampered_and_unknown_provenance_fail_before_codex) (label='recommendation payload changed')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 241, in test_missing_tampered_and_unknown_provenance_fail_before_codex
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_missing_tampered_and_unknown_provenance_fail_before_codex (__main__.TestProvenanceContract.test_missing_tampered_and_unknown_provenance_fail_before_codex) (label='recommendation hash changed')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 241, in test_missing_tampered_and_unknown_provenance_fail_before_codex
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_missing_tampered_and_unknown_provenance_fail_before_codex (__main__.TestProvenanceContract.test_missing_tampered_and_unknown_provenance_fail_before_codex) (label='unknown compiler identity')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 241, in test_missing_tampered_and_unknown_provenance_fail_before_codex
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_missing_tampered_and_unknown_provenance_fail_before_codex (__main__.TestProvenanceContract.test_missing_tampered_and_unknown_provenance_fail_before_codex) (label='unknown router identity')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 241, in test_missing_tampered_and_unknown_provenance_fail_before_codex
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_plan_entry_must_match_recommendation_and_prototype_lookup_fails (__main__.TestProvenanceContract.test_plan_entry_must_match_recommendation_and_prototype_lookup_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 259, in test_plan_entry_must_match_recommendation_and_prototype_lookup_fails
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_unawaited_failure_orders_node_failure_before_terminal_run_failure (__main__.TestTrackedAgentContract.test_unawaited_failure_orders_node_failure_before_terminal_run_failure)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 414, in test_unawaited_failure_orders_node_failure_before_terminal_run_failure
+    self.assertFalse(payload["ok"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_unawaited_success_fails_closed_after_child_settles (__main__.TestTrackedAgentContract.test_unawaited_success_fails_closed_after_child_settles)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/tests/test_codexchild_v031_repair.py", line 395, in test_unawaited_success_fails_closed_after_child_settles
+    self.assertNotEqual(completed.returncode, 0)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 == 0
+
+----------------------------------------------------------------------
+Ran 11 tests in 6.079s
+
+FAILED (failures=17, errors=1)

@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "runId": "gr_20260824172757953_2ace1eec",
+  "runDir": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.0/canonical-install-state-v2/runs/gr_20260824172757953_2ace1eec",
+  "transcriptDir": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.0/canonical-install-state-v2/runs/gr_20260824172757953_2ace1eec/transcripts",
+  "eventsFile": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.0/canonical-install-state-v2/runs/gr_20260824172757953_2ace1eec/events.jsonl",
+  "liveStatusFile": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.0/canonical-install-state-v2/runs/gr_20260824172757953_2ace1eec/live-status.json",
+  "runnerVersion": "0.3.0",
+  "runnerHash": "d15451cb6be4718aab0658b871f74fea1c1abd5c59c010300087fc6cced481c2",
+  "result": {
+    "value": {
+      "marker": "CODEXCHILD_V030_PROVIDER_SMOKE_OK",
+      "pass": true
+    }
+  },
+  "cache": {
+    "hits": 1,
+    "misses": 0
+  }
+}

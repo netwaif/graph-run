@@ -1,0 +1,9 @@
+{
+  "exit_code": 0,
+  "node_blocks": "PASS",
+  "output": "/Users/gimsuyeong/Developer/graph-run-worktrees/codex-native-runtime-20260824/reports/codexchild-v0.3.0/FULL_TEST_OUTPUT.txt",
+  "output_sha256": "802c60cf57d81c0bc929695f0b0391278a2432ef2b1268b41072432a35ddb5bc",
+  "python_tests": 63,
+  "schema_version": "codexchild.test-receipt.v1",
+  "status": "PASS"
+}

@@ -1,0 +1,1371 @@
+From 178e4c7c8dccce1adcddbc7edb082704ccbd6890 Mon Sep 17 00:00:00 2001
+From: Gforce10_desighn <sudoli819@gmail.com>
+Date: Tue, 25 Aug 2026 00:20:21 +0900
+Subject: [PATCH 1/3] feat: add Codex-native graph runtime
+
+---
+ .claude-plugin/marketplace.json               |   4 +-
+ CHANGELOG.md                                  |   5 +
+ README.md                                     |  58 +-
+ plugins/graph-run/.claude-plugin/plugin.json  |   4 +-
+ plugins/graph-run/.codex-plugin/plugin.json   |  18 +
+ plugins/graph-run/skills/graph-run/SKILL.md   |  43 +-
+ .../graph-run/references/state-contract.md    |  24 +-
+ .../skills/graph-run/references/tool-rules.md |  22 +-
+ .../skills/graph-run/scripts/check_script.sh  |   2 +-
+ .../skills/graph-run/scripts/codex_runner.mjs | 642 ++++++++++++++++++
+ tests/run.sh                                  |  10 +
+ tests/test_check_script.py                    |   8 +
+ tests/test_codex_runner.py                    | 258 +++++++
+ tests/test_meta.py                            |  12 +
+ tests/test_references.py                      |   9 +
+ tests/test_skill_md.py                        |   8 +
+ 16 files changed, 1105 insertions(+), 22 deletions(-)
+ create mode 100644 plugins/graph-run/.codex-plugin/plugin.json
+ create mode 100755 plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs
+ create mode 100644 tests/test_codex_runner.py
+
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 7899cec..3601099 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -5,8 +5,8 @@
+   "plugins": [
+     {
+       "name": "graph-run",
+-      "description": "\"/graph-run <과제>\"로 적합성 판정 → 노드·에지·상태 설계 제시 → 승인 게이트 → Workflow 스크립트 설치·실행. 결정적 설치기(scaffold.py), 조립 블록(blocks.js), run-state 재개 계약 포함.",
+-      "version": "0.1.0",
++      "description": "Claude Code /graph-run 또는 Codex $graph-run으로 적합성 판정 → 설계 → 승인 → host-native 실행. Workflow와 Codex runner, 결정적 scaffold, resumable run-state 포함.",
++      "version": "0.2.0",
+       "source": "./plugins/graph-run",
+       "author": { "name": "netwaif" }
+     }
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 6ac16bf..6fdf14a 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,4 +1,9 @@
+ # Changelog
+ 
++## 0.2.0 — 2026-08-24
++- Claude Code의 native `Workflow(...)` 경로를 유지하면서 Codex-native `codex_runner.mjs` 추가.
++- ephemeral Codex child, 구조화 출력, durable run journal/result/transcripts, exact-input resume cache 지원.
++- `.codex-plugin/plugin.json`과 호스트별 호출·상태·재개 문서 추가.
++
+ ## 0.1.0 — 2026-08-21
+ - 최초 공개: /graph-run 스킬, 적합성 판정, scaffold.py, blocks.js, run-state 계약.
+diff --git a/README.md b/README.md
+index 01ceb7c..8218816 100644
+--- a/README.md
++++ b/README.md
+@@ -1,30 +1,77 @@
+ # graph-run
+ 
+-Claude Code용 그래프 엔지니어링 실행기. `/graph-run:graph-run <과제>` 한 줄로 **적합성 판정 → 노드·에지·상태 설계 → 승인 → Workflow 실행·재개**.
++Claude Code와 Codex용 그래프 엔지니어링 실행기. 한 스킬로 **적합성 판정 → 노드·에지·상태 설계 → 승인 → 호스트별 실행·재개**를 제공한다.
+ 
+ ## 요구 사항
+-Python 3 (`scripts/scaffold.py`) · Node 22 이상 (`scripts/check_script.sh`의 `node --check`).
++Python 3 (`scripts/scaffold.py`) · Node 22 이상 (`check_script.sh`, Codex runner) · Codex 경로는 설치된 `codex` CLI.
+ 
+ ## 설치
+-마켓플레이스 경로(공개 후 사용 가능):
++
++Claude Code:
++
+ ```
+ /plugin marketplace add netwaif/graph-run
+ /plugin install graph-run@graph-run
+ ```
+-로컬에서 바로 쓰려면 이 저장소 폴더를 마켓플레이스로 등록한다:
++
++Codex:
++
++```sh
++codex plugin marketplace add netwaif/graph-run
++codex plugin add graph-run@graph-run
++```
++
++로컬에서 바로 쓰려면 각 호스트의 marketplace add 명령에 이 저장소 경로를 넘긴다. `.claude-plugin/plugin.json`과 `.codex-plugin/plugin.json`을 함께 유지한다.
++
++Claude Code 로컬 예:
++
+ ```
+ /plugin marketplace add ~/ai-folder/dev/graph-run
+ /plugin install graph-run@graph-run
+ ```
+ 
++Codex 로컬 예:
++
++```sh
++codex plugin marketplace add /absolute/path/to/graph-run
++codex plugin add graph-run@graph-run
++```
++
+ ## 사용
++
++Claude Code:
++
+ ```
+ /graph-run:graph-run 유튜브 영상 한 편 준비물 6종 만들기
+ ```
+-플러그인 스킬이라 슬래시 명령은 `/graph-run:graph-run` 형태다. "그래프로 돌려줘", "이 작업 그래프에 맞아?" 같은 자연어 요청으로도 스킬이 트리거된다.
++
++Codex:
++
++```text
++$graph-run 유튜브 영상 한 편 준비물 6종 만들기
++```
++
++Claude Code는 내장 `Workflow(...)`를 사용한다. Codex는 Workflow 도구 대신 dependency-free `scripts/codex_runner.mjs`가 같은 Workflow JS 방언을 감싸고, 각 `agent()`를 ephemeral `codex exec` child로 실행한다. 두 호스트 모두 "그래프로 돌려줘", "이 작업 그래프에 맞아?" 같은 자연어 요청으로도 스킬이 트리거된다.
+ 
+ 과제가 그래프에 맞지 않으면(데이터에 따라 흐름이 갈리지 않으면) 더 가벼운 방법을 권고하고 끝난다.
+ 
++## Codex runner 직접 호출
++
++```sh
++node plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs \
++  --script .claude/workflows/demo.js \
++  --cwd /absolute/path/to/project \
++  --args-file tasks/demo/state/args.json \
++  --state-dir tasks/demo/state \
++  --sandbox workspace-write \
++  --codex-home /absolute/path/to/canonical-codex-home
++```
++
++`--args '<json>'`도 지원하며 `--args-file`과 동시에 쓸 수 없다. 재개는 `--resume-from <runId>`. stdout 마지막 한 줄은 JSON이고, `state-dir/runs/<runId>/` 아래에 journal, result, node/cache records, redacted command metadata와 transcripts가 남는다. prompt는 shell을 거치지 않는다.
++
++> **신뢰 경계:** Node `vm`은 보안 샌드박스가 아니다. runner는 승인된 로컬 Workflow 스크립트만
++> 실행한다. `check_script.sh`는 문법·재개 계약 가드이지 적대적 JavaScript 격리 수단이 아니다.
++
+ ## 설정
+ 대상 폴더에 `graph-run.config.json`을 두고 `--config`로 넘기면 경로를 바꿀 수 있다. 다섯 키만 인식하며, 값은 대상 폴더 안의 상대 경로여야 한다(절대 경로·상위 탈출은 거부). 모르는 키는 stderr에 경고만 내고 진행한다.
+ 
+@@ -45,6 +92,7 @@ Python 3 (`scripts/scaffold.py`) · Node 22 이상 (`scripts/check_script.sh`의
+ - `references/` — 판정 축 · 3요소 계약 · Workflow 도구 규칙 · run-state 계약
+ - `templates/` — 조립 블록(`blocks.js`) · 워크플로우 템플릿 · run-state · 채점표 뼈대
+ - `scripts/scaffold.py` — 결정적 설치기(기존 파일 보존, 경로 설정 가능)
++- `scripts/codex_runner.mjs` — dependency-free Codex-native Workflow host runner
+ - `examples/` — 폴더 추가 = 예제 등록
+ 
+ ## 테스트
+diff --git a/plugins/graph-run/.claude-plugin/plugin.json b/plugins/graph-run/.claude-plugin/plugin.json
+index df25865..42bef99 100644
+--- a/plugins/graph-run/.claude-plugin/plugin.json
++++ b/plugins/graph-run/.claude-plugin/plugin.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "graph-run",
+-  "version": "0.1.0",
+-  "description": "그래프 엔지니어링 실행기. /graph-run <과제> → 적합성 판정 → 노드·에지·상태 설계 → 승인 → Workflow 스크립트 설치·실행·재개. 도메인 무관, 블록 조립형, 결정적 설치기.",
++  "version": "0.2.0",
++  "description": "그래프 엔지니어링 실행기. Claude Code Workflow와 Codex-native runner로 적합성 판정 → 설계 → 승인 → 실행·재개. 도메인 무관, 블록 조립형, 결정적 설치기.",
+   "author": { "name": "netwaif" }
+ }
+diff --git a/plugins/graph-run/.codex-plugin/plugin.json b/plugins/graph-run/.codex-plugin/plugin.json
+new file mode 100644
+index 0000000..ea439aa
+--- /dev/null
++++ b/plugins/graph-run/.codex-plugin/plugin.json
+@@ -0,0 +1,18 @@
++{
++  "name": "graph-run",
++  "version": "0.2.0",
++  "description": "Graph engineering runner for Claude Code Workflow and Codex-native child agents, with deterministic scaffolding and resumable state.",
++  "author": {
++    "name": "netwaif"
++  },
++  "homepage": "https://github.com/netwaif/graph-run",
++  "repository": "https://github.com/netwaif/graph-run",
++  "license": "MIT",
++  "keywords": [
++    "workflow",
++    "graph",
++    "orchestration",
++    "codex"
++  ],
++  "skills": "./skills/"
++}
+diff --git a/plugins/graph-run/skills/graph-run/SKILL.md b/plugins/graph-run/skills/graph-run/SKILL.md
+index f75f143..46f7508 100644
+--- a/plugins/graph-run/skills/graph-run/SKILL.md
++++ b/plugins/graph-run/skills/graph-run/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: graph-run
+-description: Use when the user wants to run a task as a graph (isolated-context nodes, code-decided edges, externalized state) in Claude Code, or asks whether a task fits graph engineering. Triggers on "/graph-run <과제>", "그래프로 돌려줘", "그래프 엔지니어링으로 해줘", "이 작업 그래프에 맞아?", "워크플로우 그래프 설계해줘", "노드로 쪼개서 실행". Starts with a fit check (recommends a lighter method — plain session / loop / subagent fan-out — when the task does not branch on data), then design → approval gate → scaffold → Workflow run → resumable state.
++description: Use when the user wants to run a task as a graph (isolated-context nodes, code-decided edges, externalized state) in Claude Code or Codex, or asks whether a task fits graph engineering. Triggers on "/graph-run <과제>", "$graph-run", "그래프로 돌려줘", "그래프 엔지니어링으로 해줘", "이 작업 그래프에 맞아?", "워크플로우 그래프 설계해줘", "노드로 쪼개서 실행". Starts with a fit check, then design → approval gate → scaffold → host-native Workflow or Codex runner → resumable state.
+ ---
+ 
+ # graph-run — 그래프 엔지니어링 실행기
+@@ -9,10 +9,15 @@ description: Use when the user wants to run a task as a graph (isolated-context
+ 
+ 절차는 6단계이며 순서를 건너뛰지 않는다. 각 단계에서 지정된 참조 파일을 **읽고** 진행한다.
+ 
+-호출 형태: 플러그인 스킬이므로 슬래시 명령은 `/graph-run:graph-run <과제>`다. "그래프로 돌려줘" 같은 자연어 요청으로도 같은 절차를 탄다.
++호스트를 먼저 식별하고 실행 경로를 섞지 않는다.
++
++- **Claude Code:** `/graph-run:graph-run <과제>` → 내장 `Workflow(...)` 도구.
++- **Codex:** `$graph-run <과제>` 또는 자연어 호출 → `scripts/codex_runner.mjs`.
++
++두 호스트 모두 "그래프로 돌려줘" 같은 자연어 요청으로 같은 0~5 절차를 탄다. Claude의 내장 `Workflow(...)` 경로는 그대로 유지한다.
+ 
+ ## 0. 적합성 판정 — `references/fit-criteria.md`
+-과제를 축별 질문에 대조해 네 갈래 중 하나로 판정한다: 일반 세션 권고 / 루프 권고 / 서브에이전트 팬아웃 권고 / 그래프 진행. **어느 결과든 근거를 축별 표로 보여준다** — 적합 판정이어도 표는 생략하지 않는다. 부적합이면(그래프 진행이 아니면) 더 가벼운 방법을 구체적으로 안내하고 **여기서 끝낸다**(설치하지 않는다 — 이것은 오류가 아니라 정상 종료다). 경계면 `AskUserQuestion`으로 선택을 받는다.
++과제를 축별 질문에 대조해 네 갈래 중 하나로 판정한다: 일반 세션 권고 / 루프 권고 / 서브에이전트 팬아웃 권고 / 그래프 진행. **어느 결과든 근거를 축별 표로 보여준다** — 적합 판정이어도 표는 생략하지 않는다. 부적합이면(그래프 진행이 아니면) 더 가벼운 방법을 구체적으로 안내하고 **여기서 끝낸다**(설치하지 않는다 — 이것은 오류가 아니라 정상 종료다). 경계면 Claude Code는 `AskUserQuestion`, Codex는 사용자 입력 요청으로 선택을 받는다.
+ 
+ ## 1. 설계 제시 — `references/principles.md`
+ 대상 폴더를 탐색한 뒤 아래를 표로 제시한다:
+@@ -24,21 +29,43 @@ description: Use when the user wants to run a task as a graph (isolated-context
+ 설계 제시는 간결하게 — 표와 한 줄 설명. 장황한 서술 금지.
+ 
+ ## 2. 승인 게이트
+-`AskUserQuestion`으로 승인을 받는다. 수정 요청이면 1로 돌아간다. **승인 전에 파일을 만들지 않는다.**
++Claude Code는 `AskUserQuestion`, Codex는 사용자 입력 요청으로 승인을 받는다. 수정 요청이면 1로 돌아간다. **승인 전에 파일을 만들지 않는다.**
+ 
+ ## 3. 설치·작성 — `references/tool-rules.md`, `references/state-contract.md`
+ 1. `python3 <이 스킬 폴더>/scripts/scaffold.py --target <폴더> --task <이름> [--config graph-run.config.json]` — 각 줄이 `created <상대경로>` 또는 `skipped <상대경로>`로 출력된다. 이 줄들을 사용자에게 그대로 보여준다. 기존 파일은 덮어쓰지 않는다(멱등). task 이름이 잘못됐거나 `--config` 파일이 없거나 JSON이 아니면 종료코드 2와 `error: ...`를 stderr에 낸다 — 이 경우 사용자에게 원인을 보여주고 고쳐서 재시도한다.
+ 2. `.claude/workflows/<이름>.js`의 본문을 설계대로 채운다. 블록(`verdictSchema`·`routeByFailClass`·`withRetry`·`dedupBy`·`fanoutByData`·`reportDropped`)은 템플릿에 이미 복사돼 있다. `import` 금지.
+ 3. 채점표가 필요하면 `templates/checklist.md`를 `tasks/<이름>/checklist.md`로 복사한 뒤 파일 안의 `__TASK__`를 task 이름으로 바꾸고 내용을 채운다.
+-4. `bash <이 스킬 폴더>/scripts/check_script.sh .claude/workflows/<이름>.js` — 통과 전 실행 금지. Workflow 방언(최상위 `await`·`return`)은 정상 처리한다. 구문 오류, `export const meta = {` 누락, `meta`에 `name:`/`description:` 누락, `meta`가 순수 리터럴이 아닌 경우(템플릿 보간·함수 호출 포함), 문자열·주석 밖의 금지 호출(`Date.now(`·`Math.random(`·`new Date()`·`require(`)이 있으면 실패한다 — 실패하면 3.2로 돌아가 고친다.
++4. `bash <이 스킬 폴더>/scripts/check_script.sh .claude/workflows/<이름>.js` — 통과 전 실행 금지. Workflow 방언(최상위 `await`·`return`)은 정상 처리한다. 구문 오류, `export const meta = {` 누락, `meta`에 `name:`/`description:` 누락, `meta`가 순수 리터럴이 아닌 경우(템플릿 보간·함수 호출 포함), 문자열·주석 밖의 금지 호출(`Date.now(`·`Math.random(`·`new Date()`·`import(`·`require(`)이 있으면 실패한다 — 실패하면 3.2로 돌아가 고친다.
+ 5. run-state `phase`를 `scaffolded`로, 승인 게이트를 `gates`에 기록.
+ 
+ > 참고: 위 경로(`.claude/workflows/<이름>.js`, `tasks/<이름>/state/...`)는 기본값이다. `--config`를 썼다면 3.1에서 지정한 실제 경로를 따른다(4단계도 동일).
+ 
+ ## 4. 실행
+-호출 전 run-state `phase`를 `running`으로 기록한다. `Workflow({ scriptPath: '.claude/workflows/<이름>.js', args: {...} })`. 반환 **즉시** `runs[]`에 runId·transcriptDir·summary를 기록하고 `journal.jsonl`·`agent-*.jsonl`을 `tasks/<이름>/state/run-records/<runId>/`로 복사한다. `phase`를 `done` 또는 `blocked`로.
+-반환이 null이거나 일부만 왔으면 `journal.jsonl`(정본)에서 상태를 보고하고 재개 줄을 함께 제시한다.
+-중단·오류 시 재개: `references/state-contract.md`의 재개 절차(`resumeFromRunId`).
++호출 전 run-state `phase`를 `running`으로 기록한 뒤 호스트별 경로 하나만 사용한다.
++
++**Claude Code:** 기존 내장 경로를 유지한다.
++
++```js
++Workflow({ scriptPath: '.claude/workflows/<이름>.js', args: {...} })
++```
++
++반환 즉시 `runs[]`에 runId·transcriptDir·summary를 기록하고 `journal.jsonl`·`agent-*.jsonl`을 `tasks/<이름>/state/run-records/<runId>/`로 복사한다.
++
++**Codex:** Node 22+에서 dependency-free host runner를 호출한다. `CODEX_HOME`은 현재 설치의 canonical 경로를 명시한다. args는 JSON 문자열 또는 파일 중 하나만 쓴다.
++
++```text
++node <이 스킬 폴더>/scripts/codex_runner.mjs \
++  --script .claude/workflows/<이름>.js \
++  --cwd <대상 폴더> \
++  --args-file tasks/<이름>/state/args.json \
++  --state-dir tasks/<이름>/state \
++  --sandbox workspace-write \
++  --codex-home <canonical CODEX_HOME>
++```
++
++runner는 드라이 체크 후 `agent`·`parallel`·`pipeline`·`phase`·`log`를 제공하고, 각 `agent()`를 `codex exec --ephemeral` 자식으로 실행한다. 최종 stdout 한 줄은 machine-readable JSON이다. `runId`·`transcriptDir`·결과를 run-state `runs[]`에 기록하고 `phase`를 `done` 또는 `blocked`로 바꾼다.
++
++반환이 null이거나 일부만 왔으면 각 호스트의 `journal.jsonl`을 정본으로 보고하고 재개 줄을 함께 제시한다. Claude는 `resumeFromRunId`, Codex는 같은 state dir에 `--resume-from <runId>`를 사용한다.
+ 
+ ## 5. 보고
+ 간결하게: 결과 요약 · **코드로 처리한 조정 목록**(재시도·분기·dedup·누락 보고) · 사람 보고로 빠진 `fail_class` 건 · 재개 방법 한 줄.
+diff --git a/plugins/graph-run/skills/graph-run/references/state-contract.md b/plugins/graph-run/skills/graph-run/references/state-contract.md
+index e0f3f2e..f882960 100644
+--- a/plugins/graph-run/skills/graph-run/references/state-contract.md
++++ b/plugins/graph-run/skills/graph-run/references/state-contract.md
+@@ -19,7 +19,29 @@
+ - 워크플로우 안 사실(노드별 시도·판정)은 `journal.jsonl`이 정본. run-state에는 **반환된 뒤** 요약만 적는다.
+ - Workflow 반환 즉시 `runs[]`에 추가하고, `<transcriptDir>/journal.jsonl`·`agent-*.jsonl`을 `tasks/<task>/state/run-records/<runId>/`로 복사한다.
+ 
+-## 재개 절차
++## Claude Code 재개
++
+ 1. run-state를 읽는다. `phase`가 `running`/`blocked`면 마지막 `runs[-1].runId`를 취한다.
+ 2. `Workflow({ scriptPath: '.claude/workflows/<task>.js', resumeFromRunId: '<runId>' })`.
+ 3. 반환 후 `runs[]`에 새 항목 추가, `phase` 갱신.
++
++## Codex runner 상태
++
++`codex_runner.mjs --state-dir tasks/<task>/state`는 다음 경로를 직접 durable하게 쓴다.
++
++```text
++tasks/<task>/state/runs/<runId>/
++  run.json                 # script/args hash, cwd, sandbox, resume source
++  journal.jsonl            # run/phase/log/node 사건 정본
++  result.json              # machine-readable success/failure와 반환값
++  cache.jsonl              # 노드별 cache hit/miss와 입력 hash
++  nodes/node-*.json        # signature, status, value 또는 error
++  transcripts/node-*/
++    command.json           # prompt를 hash로 치환한 redacted argument metadata
++    output-schema.json     # schema 사용 시
++    last-message.txt
++    stdout.txt
++    stderr.txt
++```
++
++Codex 재개는 같은 `--state-dir`에 `--resume-from <runId>`를 더한다. prior run의 성공 노드 중 prompt/schema/cwd/sandbox/input/script hash가 전부 일치하는 것만 hit다. args나 script 등 어느 입력이든 바뀌면 child를 다시 실행한다. 새 run도 별도 runId와 전체 journal/result/node/cache/transcripts를 가진다.
+diff --git a/plugins/graph-run/skills/graph-run/references/tool-rules.md b/plugins/graph-run/skills/graph-run/references/tool-rules.md
+index 8b47dbf..204ac40 100644
+--- a/plugins/graph-run/skills/graph-run/references/tool-rules.md
++++ b/plugins/graph-run/skills/graph-run/references/tool-rules.md
+@@ -1,13 +1,29 @@
+-# Workflow 도구 고유 규칙 (어기면 실행 전에 깨진다)
++# Workflow 방언과 호스트 런타임 규칙
+ 
+ - `export const meta = { name, description, phases }`는 **순수 리터럴**. 변수·함수 호출·템플릿 보간 금지. `check_script.sh`가 검사.
+ - 스크립트 안에서 `Date.now()`·`Math.random()`·무인자 `new Date()`는 throw된다(재개 보호). 타임스탬프는 `args`로 넣거나 반환 뒤 바깥에서 찍는다.
+ - `import`/`require` 불가. 블록은 스크립트 본문에 복사(템플릿에 이미 복사돼 있음).
+-- `agent()`는 사용자가 스킵하거나 API 오류면 `null`을 반환한다 — `.filter(Boolean)` 필수. `parallel()`의 thunk가 throw하면 그 자리가 `null`.
++- `parallel()`은 thunk를 실제 호출하며 throw한 슬롯을 `null`로 바꾼다 — 결과에는 `.filter(Boolean)`을 적용한다. `pipeline()`은 주어진 순서대로 하나씩 실행한다.
+ - `schema` 옵션으로 구조화 출력을 강제한다. 검수 노드는 `verdictSchema()` 기반.
+ - 규모: 기본 guideline medium(에이전트 15개 미만). 큰 과제는 Workflow를 단계별로 나눠 호출한다(한 Workflow에 합치지 않는다).
+ - `pipeline()`이 기본. `parallel()` 배리어는 전체 결과가 필요할 때만.
+ - 반환값·`runId`·`transcriptDir`는 호출 직후 run-state에 기록한다. `journal.jsonl`이 노드별 결과의 정본.
+-- 재개는 `Workflow({scriptPath, resumeFromRunId})`. 같은 스크립트+args면 캐시 100% 히트.
+ - `phase` 옵션으로 진행 그룹을 명시한다(`pipeline` 안에서 전역 `phase()`는 경합).
+ - 누락·절삭은 `log()`로 보고한다.
++
++## Claude Code
++
++- 내장 `Workflow({ scriptPath, args, resumeFromRunId })`를 그대로 사용한다.
++- 사용자가 스킵하거나 API 오류가 난 `agent()`는 `null`일 수 있다.
++- 같은 script+args 재개는 Workflow 도구의 캐시 계약을 따른다.
++
++## Codex
++
++- `scripts/codex_runner.mjs`를 Node 22+로 실행한다. runner는 별도 패키지나 MCP를 요구하지 않는다.
++- `--script`, `--cwd`, `--args` 또는 `--args-file`, `--state-dir`, `--sandbox`를 전달하고 canonical `CODEX_HOME`을 `--codex-home` 또는 환경으로 명시한다.
++- `agent(prompt, {schema, phase})`는 prompt를 shell 문자열로 만들지 않고 `codex exec --ephemeral` argument array로 전달한다. schema가 있으면 `--output-schema`와 `--output-last-message` 파일을 사용한다.
++- 직접 `agent()`의 child nonzero·잘못된 구조화 출력은 run을 실패시킨다. `parallel()` 안에서는 공통 슬롯 규칙에 따라 그 throw가 `null`이 된다.
++- 재개는 `--resume-from <runId>`다. prompt/schema/cwd/sandbox/input과 script hash가 모두 같은 노드만 재사용한다.
++- runner는 전역 max-turn/token budget이나 자동 retry를 추가하지 않는다. 네트워크를 여는 경로는 명시적인 Codex child뿐이다.
++- Node `vm`은 보안 샌드박스가 아니다. 승인 게이트를 통과한 로컬 Workflow만 실행하며,
++  `check_script.sh`를 적대적 JavaScript 격리 수단으로 과장하지 않는다.
+diff --git a/plugins/graph-run/skills/graph-run/scripts/check_script.sh b/plugins/graph-run/skills/graph-run/scripts/check_script.sh
+index 0aaaa94..21dac17 100755
+--- a/plugins/graph-run/skills/graph-run/scripts/check_script.sh
++++ b/plugins/graph-run/skills/graph-run/scripts/check_script.sh
+@@ -73,7 +73,7 @@ if ! node "$stripper" "$f" "$stripped" 2>"$errfile"; then
+ fi
+ 
+ # 실행 시 깨지는 호출 — 문자열·주석 밖에서만 탐지.
+-hits=$(grep -nE 'Date\.now[[:space:]]*\(|Math\.random[[:space:]]*\(|new[[:space:]]+Date[[:space:]]*\([[:space:]]*\)|(^|[^A-Za-z0-9_$])require[[:space:]]*\(' "$stripped")
++hits=$(grep -nE 'Date\.now[[:space:]]*\(|Math\.random[[:space:]]*\(|new[[:space:]]+Date[[:space:]]*\([[:space:]]*\)|(^|[^A-Za-z0-9_$])(require|import)[[:space:]]*\(' "$stripped")
+ if [ -n "$hits" ]; then
+   echo "FAIL: 실행 시 깨지는 호출"
+   echo "$hits"
+diff --git a/plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs b/plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs
+new file mode 100755
+index 0000000..315c1ab
+--- /dev/null
++++ b/plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs
+@@ -0,0 +1,642 @@
++#!/usr/bin/env node
++/**
++ * Dependency-free Codex host for graph-run's Workflow JavaScript dialect.
++ *
++ * The workflow is dry-checked before evaluation, then executed inside a vm
++ * context that exposes only args and the five graph-run runtime primitives.
++ * Codex prompts are always passed as child-process arguments, never to a shell.
++ */
++import { spawn } from 'node:child_process'
++import { createHash, randomUUID } from 'node:crypto'
++import {
++  appendFileSync,
++  existsSync,
++  mkdirSync,
++  readFileSync,
++  readdirSync,
++  realpathSync,
++  statSync,
++  writeFileSync,
++} from 'node:fs'
++import { homedir } from 'node:os'
++import path from 'node:path'
++import process from 'node:process'
++import vm from 'node:vm'
++import { fileURLToPath } from 'node:url'
++
++const HERE = path.dirname(fileURLToPath(import.meta.url))
++const CHECK_SCRIPT = path.join(HERE, 'check_script.sh')
++const SANDBOXES = new Set(['read-only', 'workspace-write', 'danger-full-access'])
++
++class RunnerError extends Error {
++  constructor(code, message, details = undefined) {
++    super(message)
++    this.name = 'RunnerError'
++    this.code = code
++    this.details = details
++  }
++}
++
++function usage() {
++  return [
++    'Usage: codex_runner.mjs --script <file> [--cwd <dir>] [--args <json> | --args-file <file>]',
++    '  --state-dir <dir> --sandbox <read-only|workspace-write|danger-full-access>',
++    '  [--resume-from <runId|runDir>] [--codex-home <dir>] [--codex-bin <path>]',
++  ].join('\n')
++}
++
++function parseCli(argv) {
++  const options = {}
++  const valueFlags = new Set([
++    '--script', '--cwd', '--args', '--args-file', '--state-dir', '--sandbox',
++    '--resume-from', '--codex-home', '--codex-bin',
++  ])
++  for (let index = 0; index < argv.length; index += 1) {
++    const flag = argv[index]
++    if (flag === '--help' || flag === '-h') return { help: true }
++    if (!valueFlags.has(flag)) throw new RunnerError('CLI_USAGE', `Unknown option: ${flag}`)
++    if (index + 1 >= argv.length) throw new RunnerError('CLI_USAGE', `Missing value for ${flag}`)
++    const key = flag.slice(2).replaceAll('-', '_')
++    if (Object.hasOwn(options, key)) throw new RunnerError('CLI_USAGE', `Duplicate option: ${flag}`)
++    options[key] = argv[index + 1]
++    index += 1
++  }
++  if (!options.script) throw new RunnerError('CLI_USAGE', '--script is required')
++  if (!options.state_dir) throw new RunnerError('CLI_USAGE', '--state-dir is required')
++  if (options.args !== undefined && options.args_file !== undefined) {
++    throw new RunnerError('CLI_USAGE', '--args and --args-file are mutually exclusive')
++  }
++  options.cwd ??= process.cwd()
++  options.sandbox ??= 'workspace-write'
++  options.codex_home ??= process.env.CODEX_HOME || path.join(homedir(), '.codex')
++  options.codex_bin ??= process.env.GRAPH_RUN_CODEX_BIN || 'codex'
++  if (!SANDBOXES.has(options.sandbox)) {
++    throw new RunnerError('CLI_USAGE', `Unsupported sandbox: ${options.sandbox}`)
++  }
++  return options
++}
++
++function stableJson(value) {
++  if (value === null || typeof value !== 'object') return JSON.stringify(value)
++  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
++  const keys = Object.keys(value).sort()
++  return `{${keys.map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`
++}
++
++function hashText(value) {
++  return createHash('sha256').update(value).digest('hex')
++}
++
++function writeJson(file, value) {
++  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
++}
++
++function jsonClone(value, errorCode = 'RESULT_NOT_JSON') {
++  try {
++    const encoded = JSON.stringify(value)
++    if (encoded === undefined) throw new Error('value is undefined or not JSON-serializable')
++    return JSON.parse(encoded)
++  } catch (error) {
++    throw new RunnerError(errorCode, `Value is not JSON-serializable: ${error.message}`)
++  }
++}
++
++function now() {
++  return new Date().toISOString()
++}
++
++function makeRunId() {
++  const stamp = now().replaceAll(/[-:.TZ]/g, '')
++  return `gr_${stamp}_${randomUUID().slice(0, 8)}`
++}
++
++function spawnCapture(command, args, options) {
++  return new Promise((resolve, reject) => {
++    const child = spawn(command, args, {
++      cwd: options.cwd,
++      env: options.env,
++      shell: false,
++      stdio: ['ignore', 'pipe', 'pipe'],
++    })
++    const stdout = []
++    const stderr = []
++    child.stdout.on('data', chunk => stdout.push(chunk))
++    child.stderr.on('data', chunk => stderr.push(chunk))
++    child.on('error', reject)
++    child.on('close', (code, signal) => resolve({
++      code: code ?? 1,
++      signal,
++      stdout: Buffer.concat(stdout).toString('utf8'),
++      stderr: Buffer.concat(stderr).toString('utf8'),
++    }))
++  })
++}
++
++function redactText(text, values) {
++  let redacted = text
++  for (const value of values) {
++    if (value) redacted = redacted.split(value).join('[REDACTED]')
++  }
++  return redacted
++}
++
++function schemaProblems(value, schema, location = '$') {
++  if (!schema || typeof schema !== 'object') return [`${location}: schema must be an object`]
++  const problems = []
++  const actualType = Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value
++  if (schema.type) {
++    const allowed = Array.isArray(schema.type) ? schema.type : [schema.type]
++    const matches = allowed.some(type => (
++      type === actualType
++      || (type === 'integer' && typeof value === 'number' && Number.isInteger(value))
++      || (type === 'number' && typeof value === 'number' && Number.isFinite(value))
++    ))
++    if (!matches) problems.push(`${location}: expected ${allowed.join('|')}, got ${actualType}`)
++  }
++  if (schema.enum && !schema.enum.some(candidate => stableJson(candidate) === stableJson(value))) {
++    problems.push(`${location}: value is not in enum`)
++  }
++  if (actualType === 'object') {
++    for (const key of schema.required || []) {
++      if (!Object.hasOwn(value, key)) problems.push(`${location}.${key}: required property missing`)
++    }
++    for (const [key, childSchema] of Object.entries(schema.properties || {})) {
++      if (Object.hasOwn(value, key)) problems.push(...schemaProblems(value[key], childSchema, `${location}.${key}`))
++    }
++  }
++  if (actualType === 'array' && schema.items) {
++    value.forEach((item, index) => problems.push(...schemaProblems(item, schema.items, `${location}[${index}]`)))
++  }
++  return problems
++}
++
++function codexOutputSchema(schema) {
++  const normalized = jsonClone(schema, 'SCHEMA_NOT_JSON')
++  const visit = node => {
++    if (!node || typeof node !== 'object' || Array.isArray(node)) return
++    if (node.type === 'object' || node.properties) {
++      if (node.additionalProperties === undefined) node.additionalProperties = false
++      for (const child of Object.values(node.properties || {})) visit(child)
++    }
++    if (node.items) visit(node.items)
++    for (const branch of [...(node.anyOf || []), ...(node.oneOf || []), ...(node.allOf || [])]) visit(branch)
++  }
++  visit(normalized)
++  return normalized
++}
++
++function readArgs(options, cwd) {
++  let raw = '{}'
++  if (options.args_file !== undefined) {
++    const file = path.resolve(cwd, options.args_file)
++    if (!existsSync(file)) throw new RunnerError('ARGS_FILE_MISSING', `Args file does not exist: ${file}`)
++    raw = readFileSync(file, 'utf8')
++  } else if (options.args !== undefined) {
++    raw = options.args
++  }
++  try {
++    const parsed = JSON.parse(raw)
++    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
++      throw new Error('top-level args must be a JSON object')
++    }
++    return parsed
++  } catch (error) {
++    throw new RunnerError('ARGS_INVALID', `Invalid JSON args: ${error.message}`)
++  }
++}
++
++function resolveResumeDir(resumeFrom, stateDir, cwd) {
++  if (!resumeFrom) return null
++  const byRunId = path.join(stateDir, 'runs', resumeFrom)
++  const byPath = path.resolve(cwd, resumeFrom)
++  const candidate = existsSync(byRunId) ? byRunId : byPath
++  if (!existsSync(candidate) || !statSync(candidate).isDirectory()) {
++    throw new RunnerError('RESUME_RUN_MISSING', `Resume run does not exist: ${resumeFrom}`)
++  }
++  return candidate
++}
++
++function loadResumeRecords(resumeDir) {
++  const records = new Map()
++  if (!resumeDir) return records
++  const nodesDir = path.join(resumeDir, 'nodes')
++  if (!existsSync(nodesDir)) return records
++  for (const name of readdirSync(nodesDir).sort()) {
++    if (!name.endsWith('.json')) continue
++    const record = JSON.parse(readFileSync(path.join(nodesDir, name), 'utf8'))
++    if (!['success', 'cache_hit'].includes(record.status)) continue
++    if (!record.signatureHash || record.value === undefined) continue
++    const candidates = records.get(record.signatureHash) || []
++    candidates.push(record)
++    records.set(record.signatureHash, candidates)
++  }
++  return records
++}
++
++function createRuntime(context) {
++  let nodeCounter = 0
++  let journalSequence = 0
++  let currentPhase = null
++  const cache = { hits: 0, misses: 0 }
++
++  function journal(event, data = {}) {
++    journalSequence += 1
++    appendFileSync(context.journalFile, `${JSON.stringify({
++      sequence: journalSequence,
++      at: now(),
++      event,
++      ...jsonClone(data, 'JOURNAL_NOT_JSON'),
++    })}\n`)
++  }
++
++  function writeNode(record) {
++    writeJson(path.join(context.nodesDir, `${record.nodeId}.json`), record)
++  }
++
++  async function agent(prompt, options = {}) {
++    if (typeof prompt !== 'string') throw new RunnerError('AGENT_PROMPT_INVALID', 'agent prompt must be a string')
++    if (options === null || typeof options !== 'object' || Array.isArray(options)) {
++      throw new RunnerError('AGENT_OPTIONS_INVALID', 'agent options must be an object')
++    }
++    nodeCounter += 1
++    const nodeId = `node-${String(nodeCounter).padStart(4, '0')}`
++    const nodePhase = options.phase ?? currentPhase
++    const schema = options.schema === undefined ? null : jsonClone(options.schema, 'SCHEMA_NOT_JSON')
++    const promptHash = hashText(prompt)
++    const schemaHash = schema === null ? null : hashText(stableJson(schema))
++    const signature = {
++      version: 1,
++      promptHash,
++      schemaHash,
++      cwdHash: context.cwdHash,
++      sandboxHash: context.sandboxHash,
++      inputHash: context.argsHash,
++      scriptHash: context.scriptHash,
++    }
++    const signatureHash = hashText(stableJson(signature))
++    const prior = (context.resumeRecords.get(signatureHash) || []).find(
++      record => stableJson(record.signature) === stableJson(signature),
++    )
++
++    journal('node_start', { nodeId, phase: nodePhase, signature })
++    if (prior) {
++      cache.hits += 1
++      const record = {
++        nodeId,
++        phase: nodePhase,
++        status: 'cache_hit',
++        signature,
++        signatureHash,
++        sourceRunId: context.resumeRunId,
++        sourceNodeId: prior.nodeId,
++        value: prior.value,
++        completedAt: now(),
++      }
++      writeNode(record)
++      appendFileSync(context.cacheFile, `${JSON.stringify({
++        nodeId,
++        status: 'hit',
++        signature,
++        signatureHash,
++        sourceRunId: context.resumeRunId,
++        sourceNodeId: prior.nodeId,
++      })}\n`)
++      journal('node_cache_hit', { nodeId, sourceRunId: context.resumeRunId, sourceNodeId: prior.nodeId })
++      return jsonClone(prior.value)
++    }
++
++    cache.misses += 1
++    const failNode = (code, message, details = undefined) => {
++      const errorRecord = {
++        code,
++        message,
++        ...(details === undefined ? {} : { details: jsonClone(details) }),
++      }
++      writeNode({
++        nodeId,
++        phase: nodePhase,
++        status: 'failed',
++        signature,
++        signatureHash,
++        error: errorRecord,
++        completedAt: now(),
++      })
++      appendFileSync(context.cacheFile, `${JSON.stringify({
++        nodeId,
++        status: 'miss_failed',
++        signature,
++        signatureHash,
++        errorCode: code,
++      })}\n`)
++      journal('node_failed', { nodeId, code })
++      return new RunnerError(code, message, details)
++    }
++    const nodeTranscriptDir = path.join(context.transcriptDir, nodeId)
++    mkdirSync(nodeTranscriptDir, { recursive: true })
++    const lastMessageFile = path.join(nodeTranscriptDir, 'last-message.txt')
++    const schemaFile = schema === null ? null : path.join(nodeTranscriptDir, 'output-schema.json')
++    if (schemaFile) writeJson(schemaFile, codexOutputSchema(schema))
++
++    const childArgs = [
++      'exec',
++      '--ephemeral',
++      '--sandbox', context.sandbox,
++      '-C', context.cwd,
++    ]
++    if (schemaFile) childArgs.push('--output-schema', schemaFile)
++    childArgs.push('--output-last-message', lastMessageFile, prompt)
++    const redactedArgs = childArgs.slice(0, -1).concat(`<prompt sha256:${promptHash}>`)
++    const commandMetadata = {
++      executable: path.basename(context.codexBin),
++      argv: redactedArgs,
++      cwd: context.cwd,
++      environment: { CODEX_HOME: context.codexHome },
++      nodeId,
++      phase: nodePhase,
++    }
++    writeJson(path.join(nodeTranscriptDir, 'command.json'), commandMetadata)
++
++    let child
++    try {
++      child = await spawnCapture(context.codexBin, childArgs, {
++        cwd: context.cwd,
++        env: { ...process.env, CODEX_HOME: context.codexHome },
++      })
++    } catch (error) {
++      throw failNode('CODEX_CLI_SPAWN_FAILED', `Could not spawn Codex CLI: ${error.message}`)
++    }
++    writeFileSync(path.join(nodeTranscriptDir, 'stdout.txt'), child.stdout, 'utf8')
++    writeFileSync(path.join(nodeTranscriptDir, 'stderr.txt'), child.stderr, 'utf8')
++    if (child.code !== 0) {
++      const details = {
++        nodeId,
++        exitCode: child.code,
++        signal: child.signal,
++        stderr: redactText(child.stderr, [prompt]),
++      }
++      throw failNode('CODEX_CHILD_FAILED', `Codex child exited with status ${child.code}`, details)
++    }
++    if (!existsSync(lastMessageFile)) {
++      throw failNode('CODEX_LAST_MESSAGE_MISSING', 'Codex child did not write --output-last-message', { nodeId })
++    }
++
++    const raw = readFileSync(lastMessageFile, 'utf8')
++    let value = raw
++    if (schema !== null) {
++      try {
++        value = JSON.parse(raw)
++      } catch (error) {
++        throw failNode('STRUCTURED_OUTPUT_INVALID', `Structured output is not valid JSON: ${error.message}`, { nodeId })
++      }
++      const problems = schemaProblems(value, schema)
++      if (problems.length) {
++        throw failNode('STRUCTURED_OUTPUT_SCHEMA_MISMATCH', 'Structured output does not match schema', {
++          nodeId,
++          problems,
++        })
++      }
++    }
++    value = jsonClone(value)
++    const record = {
++      nodeId,
++      phase: nodePhase,
++      status: 'success',
++      signature,
++      signatureHash,
++      value,
++      commandMetadata: path.relative(context.runDir, path.join(nodeTranscriptDir, 'command.json')),
++      completedAt: now(),
++    }
++    writeNode(record)
++    appendFileSync(context.cacheFile, `${JSON.stringify({
++      nodeId,
++      status: 'miss',
++      signature,
++      signatureHash,
++    })}\n`)
++    journal('node_end', { nodeId, status: 'success' })
++    return value
++  }
++
++  async function parallel(thunks) {
++    if (!Array.isArray(thunks) || thunks.some(thunk => typeof thunk !== 'function')) {
++      throw new RunnerError('PARALLEL_INPUT_INVALID', 'parallel expects an array of thunks')
++    }
++    return Promise.all(thunks.map(async (thunk, slot) => {
++      try {
++        return await thunk()
++      } catch (error) {
++        journal('parallel_slot_failed', {
++          slot,
++          code: error.code || 'THUNK_FAILED',
++          message: error.message,
++        })
++        return null
++      }
++    }))
++  }
++
++  async function pipeline(thunks) {
++    if (!Array.isArray(thunks) || thunks.some(thunk => typeof thunk !== 'function')) {
++      throw new RunnerError('PIPELINE_INPUT_INVALID', 'pipeline expects an array of thunks')
++    }
++    const values = []
++    let previous
++    for (let index = 0; index < thunks.length; index += 1) {
++      previous = await thunks[index](previous, index)
++      values.push(previous)
++    }
++    return values
++  }
++
++  function phase(name) {
++    if (typeof name !== 'string' || !name) throw new RunnerError('PHASE_INVALID', 'phase expects a non-empty string')
++    currentPhase = name
++    journal('phase', { phase: name })
++    return name
++  }
++
++  function log(...values) {
++    journal('log', { values })
++  }
++
++  return { agent, parallel, pipeline, phase, log, journal, cache }
++}
++
++async function execute(options) {
++  const nodeMajor = Number(process.versions.node.split('.')[0])
++  if (nodeMajor < 22) throw new RunnerError('NODE_VERSION_UNSUPPORTED', 'codex_runner.mjs requires Node 22 or newer')
++
++  const requestedCwd = path.resolve(options.cwd)
++  if (!existsSync(requestedCwd) || !statSync(requestedCwd).isDirectory()) {
++    throw new RunnerError('CWD_INVALID', `Working directory does not exist: ${requestedCwd}`)
++  }
++  const cwd = realpathSync(requestedCwd)
++  const requestedScript = path.resolve(cwd, options.script)
++  const stateDir = path.resolve(cwd, options.state_dir)
++  const requestedCodexHome = path.resolve(options.codex_home)
++  const codexHome = existsSync(requestedCodexHome) ? realpathSync(requestedCodexHome) : requestedCodexHome
++  const requestedCodexBin = options.codex_bin.includes(path.sep) ? path.resolve(options.codex_bin) : options.codex_bin
++  const codexBin = requestedCodexBin.includes(path.sep) && existsSync(requestedCodexBin)
++    ? realpathSync(requestedCodexBin)
++    : requestedCodexBin
++  const args = readArgs(options, cwd)
++  if (!existsSync(requestedScript) || !statSync(requestedScript).isFile()) {
++    throw new RunnerError('SCRIPT_MISSING', `Workflow script does not exist: ${requestedScript}`)
++  }
++  const scriptFile = realpathSync(requestedScript)
++
++  const source = readFileSync(scriptFile, 'utf8')
++  const scriptHash = hashText(source)
++  const argsHash = hashText(stableJson(args))
++  const runId = makeRunId()
++  const runDir = path.join(stateDir, 'runs', runId)
++  const transcriptDir = path.join(runDir, 'transcripts')
++  const nodesDir = path.join(runDir, 'nodes')
++  mkdirSync(transcriptDir, { recursive: true })
++  mkdirSync(nodesDir, { recursive: true })
++  const journalFile = path.join(runDir, 'journal.jsonl')
++  const cacheFile = path.join(runDir, 'cache.jsonl')
++  writeFileSync(journalFile, '', 'utf8')
++  writeFileSync(cacheFile, '', 'utf8')
++
++  const resumeDir = resolveResumeDir(options.resume_from, stateDir, cwd)
++  const resumeRunId = resumeDir ? path.basename(resumeDir) : null
++  const runMetadata = {
++    runId,
++    status: 'running',
++    script: scriptFile,
++    scriptHash,
++    argsHash,
++    cwd,
++    sandbox: options.sandbox,
++    transcriptDir,
++    resumeFromRunId: resumeRunId,
++    startedAt: now(),
++  }
++  writeJson(path.join(runDir, 'run.json'), runMetadata)
++
++  const context = {
++    runId,
++    runDir,
++    transcriptDir,
++    nodesDir,
++    journalFile,
++    cacheFile,
++    cwd,
++    cwdHash: hashText(cwd),
++    sandbox: options.sandbox,
++    sandboxHash: hashText(options.sandbox),
++    codexHome,
++    codexBin,
++    scriptHash,
++    argsHash,
++    resumeRunId,
++    resumeRecords: loadResumeRecords(resumeDir),
++  }
++  const runtime = createRuntime(context)
++  runtime.journal('run_start', {
++    runId,
++    scriptHash,
++    argsHash,
++    resumeFromRunId: resumeRunId,
++  })
++
++  try {
++    let dryCheck
++    try {
++      dryCheck = await spawnCapture('bash', [CHECK_SCRIPT, scriptFile], {
++        cwd,
++        env: process.env,
++      })
++    } catch (error) {
++      throw new RunnerError('DRY_CHECK_SPAWN_FAILED', `Could not run check_script.sh: ${error.message}`)
++    }
++    if (dryCheck.code !== 0) {
++      throw new RunnerError('DRY_CHECK_FAILED', 'Workflow dry-check failed', {
++        exitCode: dryCheck.code,
++        stdout: dryCheck.stdout,
++        stderr: dryCheck.stderr,
++      })
++    }
++    runtime.journal('dry_check_passed')
++
++    const executableSource = source.replace(/^export const meta = /m, 'const meta = ')
++    const sandboxContext = vm.createContext({
++      args: jsonClone(args, 'ARGS_NOT_JSON'),
++      agent: runtime.agent,
++      parallel: runtime.parallel,
++      pipeline: runtime.pipeline,
++      phase: runtime.phase,
++      log: runtime.log,
++    }, { name: `graph-run:${runId}` })
++    const workflow = new vm.Script(`(async () => {\n${executableSource}\n})()`, {
++      filename: scriptFile,
++      displayErrors: true,
++    })
++    const rawResult = await workflow.runInContext(sandboxContext)
++    const result = jsonClone(rawResult)
++    runtime.journal('run_end', { status: 'success' })
++    const payload = {
++      ok: true,
++      runId,
++      runDir,
++      transcriptDir,
++      result,
++      cache: runtime.cache,
++    }
++    writeJson(path.join(runDir, 'result.json'), payload)
++    writeJson(path.join(runDir, 'run.json'), { ...runMetadata, status: 'success', finishedAt: now() })
++    return payload
++  } catch (error) {
++    const normalized = error instanceof RunnerError
++      ? error
++      : new RunnerError('WORKFLOW_FAILED', error.message)
++    runtime.journal('run_end', { status: 'failed', code: normalized.code })
++    const payload = {
++      ok: false,
++      runId,
++      runDir,
++      transcriptDir,
++      error: {
++        code: normalized.code,
++        message: normalized.message,
++        ...(normalized.details === undefined ? {} : { details: normalized.details }),
++      },
++      cache: runtime.cache,
++    }
++    writeJson(path.join(runDir, 'result.json'), payload)
++    writeJson(path.join(runDir, 'run.json'), {
++      ...runMetadata,
++      status: 'failed',
++      errorCode: normalized.code,
++      finishedAt: now(),
++    })
++    throw Object.assign(normalized, { payload })
++  }
++}
++
++async function main() {
++  try {
++    const options = parseCli(process.argv.slice(2))
++    if (options.help) {
++      process.stdout.write(`${usage()}\n`)
++      return
++    }
++    const payload = await execute(options)
++    process.stdout.write(`${JSON.stringify(payload)}\n`)
++  } catch (error) {
++    const payload = error.payload || {
++      ok: false,
++      runId: null,
++      error: {
++        code: error.code || 'RUNNER_FAILED',
++        message: error.message,
++      },
++    }
++    process.stdout.write(`${JSON.stringify(payload)}\n`)
++    process.exitCode = 1
++  }
++}
++
++await main()
+diff --git a/tests/run.sh b/tests/run.sh
+index 7790268..d6cb972 100755
+--- a/tests/run.sh
++++ b/tests/run.sh
+@@ -8,6 +8,16 @@ for t in "$HERE"/test_*.py; do
+   [ -f "$t" ] || continue
+   echo "-- $(basename "$t")"; python3 "$t" || fail=1
+ done
++echo "== Codex-native runner contract =="
++if [ ! -x "$HERE/../plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs" ]; then
++  echo "FAIL: codex_runner.mjs missing or not executable"
++  fail=1
++fi
++node_major="$(node -p 'process.versions.node.split(".")[0]')"
++if [ "$node_major" -lt 22 ]; then
++  echo "FAIL: Codex-native runner requires Node 22+ (found $node_major)"
++  fail=1
++fi
+ echo "== node tests =="
+ for t in "$HERE"/test_*.mjs; do
+   [ -f "$t" ] || continue
+diff --git a/tests/test_check_script.py b/tests/test_check_script.py
+index ade6923..a424b21 100644
+--- a/tests/test_check_script.py
++++ b/tests/test_check_script.py
+@@ -63,6 +63,14 @@ class TestCheck(unittest.TestCase):
+         self.assertNotEqual(r.returncode, 0)
+         self.assertIn("FAIL: 실행 시 깨지는 호출", r.stdout)
+ 
++    def test_rejects_dynamic_import(self):
++        r = run(
++            "export const meta = { name: 'a', description: 'b', phases: [] }\n"
++            "const fs = await import('node:fs')\n"
++        )
++        self.assertNotEqual(r.returncode, 0)
++        self.assertIn("FAIL: 실행 시 깨지는 호출", r.stdout)
++
+     def test_allows_forbidden_words_in_strings_and_comments(self):
+         r = run(
+             "export const meta = { name: 'a', description: 'b', phases: [] }\n"
+diff --git a/tests/test_codex_runner.py b/tests/test_codex_runner.py
+new file mode 100644
+index 0000000..779f220
+--- /dev/null
++++ b/tests/test_codex_runner.py
+@@ -0,0 +1,258 @@
++import json
++import os
++import subprocess
++import tempfile
++import textwrap
++import unittest
++from pathlib import Path
++
++
++ROOT = Path(__file__).resolve().parents[1]
++RUNNER = ROOT / "plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs"
++
++
++class RunnerFixture:
++    def __init__(self):
++        self.root = Path(tempfile.mkdtemp(prefix="graph-run-codex-test-"))
++        self.cwd = self.root / "work tree"
++        self.cwd.mkdir()
++        self.state_dir = self.cwd / "state"
++        self.codex_home = self.root / "canonical codex home"
++        self.codex_home.mkdir()
++        self.calls_file = self.root / "codex-calls.jsonl"
++        fake_dir = self.root / "fake bin"
++        fake_dir.mkdir()
++        self.codex_bin = fake_dir / "codex"
++        self.codex_bin.write_text(textwrap.dedent("""\
++            #!/usr/bin/env node
++            const fs = require('node:fs')
++            const argv = process.argv.slice(2)
++            fs.appendFileSync(process.env.FAKE_CODEX_CALLS, JSON.stringify({
++              argv,
++              codexHome: process.env.CODEX_HOME,
++            }) + '\\n')
++            const exitCode = Number(process.env.FAKE_CODEX_EXIT || 0)
++            if (exitCode) process.exit(exitCode)
++            const lastIndex = argv.indexOf('--output-last-message')
++            if (lastIndex < 0 || !argv[lastIndex + 1]) process.exit(91)
++            const schemaIndex = argv.indexOf('--output-schema')
++            let output = process.env.FAKE_CODEX_TEXT || 'plain fake response'
++            if (schemaIndex >= 0) {
++              output = process.env.FAKE_CODEX_OUTPUT || '{"pass":true,"note":"structured"}'
++            }
++            if (process.env.FAKE_CODEX_MALFORMED === '1') output = '{not-json'
++            fs.writeFileSync(argv[lastIndex + 1], output)
++        """))
++        self.codex_bin.chmod(0o755)
++
++    def calls(self):
++        if not self.calls_file.exists():
++            return []
++        return [json.loads(line) for line in self.calls_file.read_text().splitlines()]
++
++    def run(self, source, *, args=None, args_file=False, resume_from=None, env=None):
++        script = self.cwd / "workflow.js"
++        script.write_text(textwrap.dedent(source))
++        command = [
++            "node", str(RUNNER),
++            "--script", str(script),
++            "--cwd", str(self.cwd),
++            "--state-dir", str(self.state_dir),
++            "--sandbox", "read-only",
++            "--codex-bin", str(self.codex_bin),
++            "--codex-home", str(self.codex_home),
++        ]
++        if args_file:
++            args_path = self.cwd / "args.json"
++            args_path.write_text(json.dumps(args or {}, ensure_ascii=False))
++            command += ["--args-file", str(args_path)]
++        else:
++            command += ["--args", json.dumps(args or {}, ensure_ascii=False)]
++        if resume_from:
++            command += ["--resume-from", resume_from]
++        child_env = dict(os.environ, FAKE_CODEX_CALLS=str(self.calls_file))
++        child_env.update(env or {})
++        completed = subprocess.run(command, capture_output=True, text=True, env=child_env)
++        lines = [line for line in completed.stdout.splitlines() if line.strip()]
++        payload = json.loads(lines[-1]) if lines else None
++        return completed, payload
++
++
++class TestCodexRunner(unittest.TestCase):
++    def test_top_level_await_return_and_pure_literal_meta(self):
++        fx = RunnerFixture()
++        completed, payload = fx.run("""
++            export const meta = {
++              name: 'literal-meta',
++              description: 'top-level await and return',
++              phases: ['one'],
++            }
++            const value = await Promise.resolve(args.value + 1)
++            return { value }
++        """, args={"value": 40})
++        self.assertEqual(completed.returncode, 0, completed.stderr)
++        self.assertTrue(payload["ok"])
++        self.assertEqual(payload["result"], {"value": 41})
++        self.assertEqual(fx.calls(), [])
++
++    def test_args_file_transport(self):
++        fx = RunnerFixture()
++        completed, payload = fx.run("""
++            export const meta = { name: 'args-file', description: 'json input', phases: [] }
++            return { text: args.text, count: args.items.length }
++        """, args={"text": "파일 입력", "items": [1, 2, 3]}, args_file=True)
++        self.assertEqual(completed.returncode, 0, completed.stderr)
++        self.assertEqual(payload["result"], {"text": "파일 입력", "count": 3})
++
++    def test_structured_agent_transport_preserves_prompt_exactly(self):
++        fx = RunnerFixture()
++        prompt = "cost is $5; `literal`; quote ' and \"double\"\nsecond line $(never-run)"
++        completed, payload = fx.run("""
++            export const meta = { name: 'agent', description: 'structured', phases: [] }
++            const schema = {
++              type: 'object',
++              required: ['pass', 'note'],
++              properties: { pass: { type: 'boolean' }, note: { type: 'string' } },
++            }
++            const value = await agent(args.prompt, { schema, phase: 'Judge' })
++            return { value }
++        """, args={"prompt": prompt})
++        self.assertEqual(completed.returncode, 0, completed.stderr)
++        self.assertEqual(payload["result"]["value"], {"pass": True, "note": "structured"})
++        calls = fx.calls()
++        self.assertEqual(len(calls), 1)
++        argv = calls[0]["argv"]
++        self.assertEqual(argv[0], "exec")
++        self.assertIn("--ephemeral", argv)
++        self.assertEqual(argv[argv.index("--sandbox") + 1], "read-only")
++        self.assertEqual(argv[argv.index("-C") + 1], str(fx.cwd.resolve()))
++        schema_path = Path(argv[argv.index("--output-schema") + 1])
++        self.assertTrue(schema_path.is_file())
++        transported_schema = json.loads(schema_path.read_text())
++        self.assertIs(transported_schema["additionalProperties"], False)
++        self.assertTrue(Path(argv[argv.index("--output-last-message") + 1]).is_file())
++        self.assertEqual(argv[-1], prompt)
++        self.assertEqual(calls[0]["codexHome"], str(fx.codex_home.resolve()))
++
++    def test_parallel_nulls_thrown_slot_and_pipeline_is_sequential(self):
++        fx = RunnerFixture()
++        completed, payload = fx.run("""
++            export const meta = { name: 'flow', description: 'ordering', phases: [] }
++            const order = []
++            const piped = await pipeline([
++              async () => { order.push('first'); return 2 },
++              async previous => { order.push(`second:${previous}`); return previous + 3 },
++            ])
++            const values = await parallel([
++              async () => 'left',
++              async () => { throw new Error('slot failed') },
++              async () => 'right',
++            ])
++            return { order, piped, values }
++        """)
++        self.assertEqual(completed.returncode, 0, completed.stderr)
++        self.assertEqual(payload["result"], {
++            "order": ["first", "second:2"],
++            "piped": [2, 5],
++            "values": ["left", None, "right"],
++        })
++
++    def test_durable_run_artifacts_and_redacted_command_metadata(self):
++        fx = RunnerFixture()
++        secretish_prompt = "prompt-body-must-not-appear-in-command-metadata"
++        completed, payload = fx.run("""
++            export const meta = { name: 'files', description: 'durability', phases: [] }
++            phase('Make')
++            log('started')
++            const response = await agent(args.prompt)
++            return { response }
++        """, args={"prompt": secretish_prompt})
++        self.assertEqual(completed.returncode, 0, completed.stderr)
++        run_dir = Path(payload["runDir"])
++        transcript_dir = Path(payload["transcriptDir"])
++        self.assertTrue(payload["runId"].startswith("gr_"))
++        for path in (
++            run_dir / "journal.jsonl",
++            run_dir / "result.json",
++            run_dir / "run.json",
++            run_dir / "cache.jsonl",
++        ):
++            self.assertTrue(path.is_file(), path)
++        self.assertTrue(any((run_dir / "nodes").glob("node-*.json")))
++        command_files = list(transcript_dir.rglob("command.json"))
++        self.assertEqual(len(command_files), 1)
++        command_text = command_files[0].read_text()
++        self.assertNotIn(secretish_prompt, command_text)
++        self.assertIn("sha256:", command_text)
++        run_meta = json.loads((run_dir / "run.json").read_text())
++        self.assertRegex(run_meta["scriptHash"], r"^[0-9a-f]{64}$")
++        self.assertRegex(run_meta["argsHash"], r"^[0-9a-f]{64}$")
++
++    def test_resume_exact_hit_and_changed_args_miss(self):
++        fx = RunnerFixture()
++        source = """
++            export const meta = { name: 'resume', description: 'cache', phases: [] }
++            const value = await agent('same prompt', {
++              schema: { type: 'object', required: ['pass'], properties: { pass: { type: 'boolean' } } },
++            })
++            return { input: args.input, value }
++        """
++        first, first_payload = fx.run(source, args={"input": 1})
++        self.assertEqual(first.returncode, 0, first.stderr)
++        self.assertEqual(len(fx.calls()), 1)
++
++        resumed, resumed_payload = fx.run(source, args={"input": 1}, resume_from=first_payload["runId"])
++        self.assertEqual(resumed.returncode, 0, resumed.stderr)
++        self.assertEqual(len(fx.calls()), 1, "exact resume should not call Codex")
++        self.assertEqual(resumed_payload["cache"], {"hits": 1, "misses": 0})
++
++        changed, changed_payload = fx.run(source, args={"input": 2}, resume_from=first_payload["runId"])
++        self.assertEqual(changed.returncode, 0, changed.stderr)
++        self.assertEqual(len(fx.calls()), 2, "changed input must execute again")
++        self.assertEqual(changed_payload["cache"], {"hits": 0, "misses": 1})
++
++    def test_child_nonzero_fails_closed(self):
++        fx = RunnerFixture()
++        completed, payload = fx.run("""
++            export const meta = { name: 'failure', description: 'child nonzero', phases: [] }
++            return await agent('fail directly')
++        """, env={"FAKE_CODEX_EXIT": "7"})
++        self.assertNotEqual(completed.returncode, 0)
++        self.assertFalse(payload["ok"])
++        self.assertEqual(payload["error"]["code"], "CODEX_CHILD_FAILED")
++        self.assertEqual(len(fx.calls()), 1)
++        node = json.loads(next((Path(payload["runDir"]) / "nodes").glob("node-*.json")).read_text())
++        self.assertEqual(node["status"], "failed")
++        cache = [json.loads(line) for line in (Path(payload["runDir"]) / "cache.jsonl").read_text().splitlines()]
++        self.assertEqual(cache[0]["status"], "miss_failed")
++
++    def test_malformed_structured_output_fails_closed(self):
++        fx = RunnerFixture()
++        completed, payload = fx.run("""
++            export const meta = { name: 'failure', description: 'bad json', phases: [] }
++            return await agent('bad structured', {
++              schema: { type: 'object', required: ['pass'], properties: { pass: { type: 'boolean' } } },
++            })
++        """, env={"FAKE_CODEX_MALFORMED": "1"})
++        self.assertNotEqual(completed.returncode, 0)
++        self.assertFalse(payload["ok"])
++        self.assertEqual(payload["error"]["code"], "STRUCTURED_OUTPUT_INVALID")
++        node = json.loads(next((Path(payload["runDir"]) / "nodes").glob("node-*.json")).read_text())
++        self.assertEqual(node["error"]["code"], "STRUCTURED_OUTPUT_INVALID")
++        cache = [json.loads(line) for line in (Path(payload["runDir"]) / "cache.jsonl").read_text().splitlines()]
++        self.assertEqual(cache[0]["status"], "miss_failed")
++
++    def test_check_script_rejection_prevents_agent_execution(self):
++        fx = RunnerFixture()
++        completed, payload = fx.run("""
++            const value = await agent('must never execute')
++            return value
++        """)
++        self.assertNotEqual(completed.returncode, 0)
++        self.assertFalse(payload["ok"])
++        self.assertEqual(payload["error"]["code"], "DRY_CHECK_FAILED")
++        self.assertEqual(fx.calls(), [])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_meta.py b/tests/test_meta.py
+index 4bdabe6..c0e6fb2 100644
+--- a/tests/test_meta.py
++++ b/tests/test_meta.py
+@@ -10,6 +10,8 @@ class TestMeta(unittest.TestCase):
+         self.assertEqual(p["name"], "graph-run")
+         self.assertEqual(p["source"], "./plugins/graph-run")
+         self.assertTrue((ROOT / p["source"] / ".claude-plugin/plugin.json").exists())
++        manifest = json.loads((ROOT / p["source"] / ".claude-plugin/plugin.json").read_text())
++        self.assertEqual(p["version"], manifest["version"])
+ 
+     def test_plugin_json_fields(self):
+         pj = json.loads((ROOT / "plugins/graph-run/.claude-plugin/plugin.json").read_text())
+@@ -17,6 +19,16 @@ class TestMeta(unittest.TestCase):
+             self.assertIn(k, pj)
+         self.assertEqual(pj["name"], "graph-run")
+ 
++    def test_codex_plugin_manifest_matches_claude_plugin(self):
++        plugin = ROOT / "plugins/graph-run"
++        codex = json.loads((plugin / ".codex-plugin/plugin.json").read_text())
++        claude = json.loads((plugin / ".claude-plugin/plugin.json").read_text())
++        for key in ("name", "version", "description", "author"):
++            self.assertIn(key, codex)
++        self.assertEqual(codex["name"], claude["name"])
++        self.assertEqual(codex["version"], claude["version"])
++        self.assertEqual(codex["skills"], "./skills/")
++
+     def test_agents_marketplace_mirror(self):
+         a = json.loads((ROOT / ".agents/plugins/marketplace.json").read_text())
+         self.assertEqual(a["plugins"][0]["source"]["path"], "./plugins/graph-run")
+diff --git a/tests/test_references.py b/tests/test_references.py
+index 7c4d658..7280ee6 100644
+--- a/tests/test_references.py
++++ b/tests/test_references.py
+@@ -31,5 +31,14 @@ class TestRefs(unittest.TestCase):
+         for k in ("Date.now", "resumeFromRunId", "순수 리터럴", "null"):
+             self.assertIn(k, md)
+ 
++    def test_host_specific_runtime_contracts_are_documented(self):
++        tool_rules = (REF / "tool-rules.md").read_text()
++        state_contract = (REF / "state-contract.md").read_text()
++        for text in ("Claude Code", "Codex", "codex_runner.mjs"):
++            self.assertIn(text, tool_rules)
++            self.assertIn(text, state_contract)
++        for text in ("journal.jsonl", "result.json", "cache.jsonl", "transcripts"):
++            self.assertIn(text, state_contract)
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/test_skill_md.py b/tests/test_skill_md.py
+index d335e93..d97d9a8 100644
+--- a/tests/test_skill_md.py
++++ b/tests/test_skill_md.py
+@@ -21,5 +21,13 @@ class TestSkill(unittest.TestCase):
+         md = (SK.parents[1] / "examples/README.md").read_text()
+         self.assertIn("README.md", md)
+ 
++    def test_explicit_host_runtime_selection(self):
++        md = (SK / "SKILL.md").read_text()
++        for text in (
++            "Claude Code", "Codex", "Workflow({", "codex_runner.mjs",
++            "/graph-run:graph-run", "$graph-run", "--resume-from",
++        ):
++            self.assertIn(text, md)
++
+ if __name__ == "__main__":
+     unittest.main()

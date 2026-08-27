@@ -1,0 +1,26 @@
+{
+  "schema_version": "codexchild.routing-spec.v1",
+  "surface": "codex",
+  "nodes": {
+    "smoke": {
+      "task": "Read-only provider smoke",
+      "router_task": "Bounded read-only mechanical runtime smoke with an exact JSON verifier",
+      "role": "mechanical",
+      "axes": {
+        "verifiable": "yes",
+        "failcost": "low",
+        "volume": "low",
+        "depth": "shallow"
+      },
+      "axes_ext": {
+        "handoff_cost": "high",
+        "spec_readiness": "executable",
+        "decomposability": "single",
+        "context_dependency": "low",
+        "verifier_available": "yes",
+        "task_family": "runtime-smoke"
+      },
+      "optimization_goal": "cost"
+    }
+  }
+}

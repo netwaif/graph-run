@@ -1,0 +1,34 @@
+{
+  "nodeId": "node-0001",
+  "phase": "Smoke",
+  "name": "smoke",
+  "task": "Read-only provider smoke",
+  "role": "mechanical",
+  "model_requested": "gpt-5.6-luna",
+  "effort_requested": "low",
+  "model_observed": null,
+  "effort_observed": null,
+  "observation_status": "requested_not_verified",
+  "status": "cache_hit",
+  "signature": {
+    "version": 3,
+    "promptHash": "0a9eb7f65972204a37c95528edd912639932c58168c3b2f045057169e99794d9",
+    "schemaHash": "b5700b026141acfdf52764549c0f3b1a55667f0b07afc59aec610ea84a510947",
+    "cwdHash": "d4416dcfd122686a9f7e45e03564c35a966931b87200acb94d88d8b51e752775",
+    "sandboxHash": "4fed3970dcc0d31dccddbf69ef55b00f32d2ca787f1757894914bc0365ea7aa5",
+    "inputHash": "2af85efae9cacf1296485f70313cee50b5f1648278605f051273e03c5e86059d",
+    "scriptHash": "ed22359f74e85082b5091b261ab11a96a7a27d68534a1421cd397c845bc3c437",
+    "modelPlanHash": "552bf41b35bac9f10ad639df2b93ff3ab9832a53826c681ae48aa172289e9bd9",
+    "runnerHash": "b62a673ddf5e3a67fb4e36b12d5f569cf492b380133871a841c28a69b81b3d8a",
+    "model": "gpt-5.6-luna",
+    "effort": "low"
+  },
+  "signatureHash": "db00194bfc603c39e4509d9012777b496fd839f88a3c2cf7b382c128245c4934",
+  "sourceRunId": "gr_20260824163918781_603f9db1",
+  "sourceNodeId": "node-0001",
+  "value": {
+    "marker": "CODEXCHILD_V030_PROVIDER_SMOKE_OK",
+    "pass": true
+  },
+  "completedAt": "2026-08-24T16:39:22.677Z"
+}
