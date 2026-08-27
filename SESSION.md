@@ -11,14 +11,16 @@ Claude Code native `Workflow(...)`와 Codex native `codex_runner.mjs`를 함께 
 ## 현재 상태
 <!-- 덮어쓰기. 항상 짧게 — 지금 어디까지 왔는지 스냅샷만 -->
 
-2026-08-26: 엔진 층(4벤더·vendor_tier·/progress)은 있다. 호스트 0–5 설계는 grok-adversarial REJECT(채택). Orca 탭 Claude Code에 인계함. 이 Hermes 세션 닫힘.
+2026-08-27: 호스트 0~5 닫힘. 구멍 6개 기계 조건화(rev2 설계+TDD 160/160), 4벤더 호스트·자식 전원 실기 실증
+(codex 자식 포함 — 한도 아님·신뢰 디렉터리 문제였음), 위젯 workflow 수준(DAG·내레이터·라이브 전사·다이제스트·런 선택기),
+gemini는 agy 심으로. 커밋 4개(e3a7ad1~9f800bc) → **Gforce10-design/graph-run 포크**에 push 완료. 설치본 rsync 동기화.
 
 ## 다음 단계
 <!-- 덮어쓰기. 첫 항목 = 다음 세션이 바로 집어들 일 -->
 
-1. Orca `✳ Claude Code`가 핸드오프를 수행 중이면 그 결과를 검증한다. 새 tmux Claude를 열지 않는다.
-2. 설계 구멍 1–6을 고친 뒤에만 TDD 구현. 거절된 설계 그대로 구현 금지.
-3. Maintainer issue #1 / GitHub push는 권한 있을 때만. 이번 세션 범위 아님.
+1. (선택) upstream(netwaif) PR 후보 분리 — 펜스 허용 파서·라이브 스트리밍 등 환경 비의존 개선만. 오너 지시 시.
+2. (선택) 실전 과제 1건으로 승인 포함 전 사이클 운용(승인은 approval.json canonical SHA).
+3. 위젯 서버는 `live_widget_server.py --root <state 상위> --port 8787` 재기동으로 언제든 복구.
 
 ## 결정 기록
 <!-- 누적. 삭제 금지. 형식: - YYYY-MM-DD 한 줄 -->
@@ -46,6 +48,12 @@ Claude Code native `Workflow(...)`와 Codex native `codex_runner.mjs`를 함께 
 - 2026-08-26 호스트 0–5 설계 REJECT(채택 구멍 6). scaffold 빈 js+compile skip 교착.
 - 2026-08-26 graph-run 인계는 새 tmux가 아니라 이미 열린 Orca 탭 Claude Code.
 - 2026-08-26 `/progress`는 공개 IA 매핑. Claude 위젯 복제 아님.
+- 2026-08-27 구멍 6개 기계 조건화: FIT enum+axes5 즉시종료 / OWNER=compile 기계게이트(approval.json canonical SHA) / 빈 템플릿만 filled / 표↔SHA 결합 / needsJudgment===true opt-in / 미지 fail_class fail-closed.
+- 2026-08-27 실 CLI 3결함 수정: json 코드펜스 허용 추출·retry 노드 model plan 등재(+검수 지적 첨부)·코드 칸(model none) LLM 0회 컴파일.
+- 2026-08-27 gemini-cli 개인 무료 티어 폐쇄(Antigravity 이관) → `agy_gemini_shim.sh`(--gemini-bin). 기본 모델 Gemini 3.7 Flash High(중립 벤치 3.1 Pro보다 우위 — 오너 지적으로 정정), Pro는 GRAPH_RUN_AGY_PRO_MODEL.
+- 2026-08-27 위젯은 러너(live-status/events)에 붙는 공용 화면 — 호스트별 위젯 아님. DAG 영수증은 런 인접 것만.
+- 2026-08-27 Grok 호스트 실증(gr_20260826160606334_eeafa3fe) — 전제: `~/.grok/skills/graph-run` 심링크. Codex 자식 실증(gr_20260827110351038_a2550b92) — 전제: 신뢰 디렉터리 cwd(스크래치는 "Not inside a trusted directory").
+- 2026-08-27 netwaif는 원작자(타인) 확정. push는 포크 origin=Gforce10-design/graph-run으로만, upstream은 읽기 전용. (44행의 push:false 기록을 먼저 확인 안 하고 netwaif로 push 시도한 것은 이 세션의 미스.)
 
 ## 파일 흔적
 <!-- 누적. 만든/고친 파일의 경로를 그대로 적는다. "설정 파일 고침" 같은 산문 금지 -->
@@ -80,3 +88,14 @@ Claude Code native `Workflow(...)`와 Codex native `codex_runner.mjs`를 함께 
 - `.hermes/plans/2026-08-26T19-57-30+0900-COMPRESSION_PACKET.md` SHA ad6999338a5581704a289d4b421df67916b50ad37c2169cf953b31522ba7d758
 - `.hermes/plans/2026-08-26-claude-handoff.md` Orca Claude 인계
 - `/Users/gimsuyeong/Documents/Syncthings/옵시디언/나의 제2의 뇌/00. 지식 위키/raw/dev/2026-08-26-graph-run-host-0-5.md` AlphaVaults raw
+- `.hermes/plans/2026-08-26-graph-run-host-0-5-rev2.md` 채택 구멍 6 반영 설계(supersedes REJECT본)
+- `plugins/graph-run/skills/graph-run/templates/host-lifecycle.js` FIT enum·axes5·항상 OWNER 정지·retry 지적 첨부
+- `plugins/graph-run/skills/graph-run/templates/host-routing-spec.json` 4노드+retry 4종
+- `plugins/graph-run/skills/graph-run/scripts/compile_workflow.py` `compile_workflow`·`canonical_sha`·`check_approval`·`is_code_node`·`generate`
+- `plugins/graph-run/skills/graph-run/scripts/agy_gemini_shim.sh` gemini 자식→agy 번역(GRAPH_RUN_AGY_BIN/_PRO_MODEL)
+- `plugins/graph-run/skills/graph-run/scripts/live_widget_server.py` `create_server`·`dag_from_run`·`narrator_from_run`·`live_tail(digest)`
+- `plugins/graph-run/skills/graph-run/scripts/progress-widget/index.html` DAG SVG·내레이터·라이브 다이제스트·런 선택기
+- `tests/test_host_lifecycle.py`·`test_compile_workflow.py`·`test_agy_gemini_shim.py`·`test_live_widget_server.py` 신규 회귀
+- `~/.grok/skills/graph-run` → 설치본 심링크(Grok 호스트 스킬 발견 경로)
+- `~/.hermes/skills/orchestration/graph-run/SKILL.md` v1.3.0 브리지(표=result.json, compile 게이트, agy 경로)
+- `/Users/gimsuyeong/Developer/VibeCoding/alphavaults-out/sources/2026-08-27-graph-run-host05-four-vendor-close.md` 세션 지식(볼트 색인·질의 검증됨)
