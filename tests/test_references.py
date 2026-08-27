@@ -39,6 +39,7 @@ class TestRefs(unittest.TestCase):
             "--model-plan", "model_requested", "requested_not_verified",
             "recommendation_sha256", "AGENT_RESULT_UNCONSUMED",
             "AGENT_CALLBACK_FAILED", "AGENT_CALLS_CLOSED", "same-UID",
+            "Grok", "Gemini", "Claude", "lifecycle_seed", "OWNER_GATE_NOT_PASSED", "--require-lifecycle",
         ):
             self.assertIn(text, tool_rules)
         for text in (

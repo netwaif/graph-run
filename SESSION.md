@@ -6,20 +6,19 @@
 ## 목표
 <!-- 이 폴더에서 하는 일. 거의 고정 — 바뀔 때만 명시적으로 수정 -->
 
-Claude Code 마켓플레이스 플러그인 `graph-run` 제작. `/graph-run:graph-run <과제>`로 어떤 과제든 적합성 판정 → 노드·에지·상태 설계 → 승인 게이트 → Workflow 스크립트 설치·실행·재개. 스펙 `docs/superpowers/specs/2026-08-21-graph-run-plugin-design.md`, 계획 `docs/superpowers/plans/2026-08-21-graph-run-plugin.md`. 원칙: 하드코딩 금지·확장 우선, 판단은 모델에·신뢰성은 코드에, 사람 게이트는 그래프 밖. 지시는 타워 세션(Travel-Graph-KML tower)이 사용자 대리로 보낸다.
+Claude Code native `Workflow(...)`와 Codex native `codex_runner.mjs`를 함께 제공하는 `graph-run` 플러그인 유지·upstream. Claude는 `/graph-run:graph-run <과제>`, Codex/Hermes는 canonical `CODEX_HOME=~/.codex`의 `graph-run@graph-run` 0.3.1 runner를 사용한다. 적합성 판정 → 설계 → 승인 → 실행 → exact resume를 동일 계약으로 보존한다.
 
 ## 현재 상태
 <!-- 덮어쓰기. 항상 짧게 — 지금 어디까지 왔는지 스냅샷만 -->
 
-2026-08-21 마감: 코드 완료·GitHub 공개·v0.1.0 릴리즈(https://github.com/netwaif/graph-run). HEAD `91d4772`(master=origin), `tests/run.sh` = ALL TESTS PASS, 트리 깨끗. loadout `session-handoff` 조각 설치됨(CLAUDE.md). **로컬/GitHub 소스 설치·스모크 2건 미실행 — 사용자 손 대기.** SDD 렛저: `.superpowers/sdd/2026-08-21-graph-run-plugin/progress.md`(git-ignored).
+2026-08-26: 엔진 층(4벤더·vendor_tier·/progress)은 있다. 호스트 0–5 설계는 grok-adversarial REJECT(채택). Orca 탭 Claude Code에 인계함. 이 Hermes 세션 닫힘.
 
 ## 다음 단계
 <!-- 덮어쓰기. 첫 항목 = 다음 세션이 바로 집어들 일 -->
 
-1. 사용자 로컬 설치·스모크 2건 결과 받기 — `/plugin marketplace add ~/ai-folder/dev/graph-run` → `/plugin install graph-run@graph-run` → 새 세션에서 `graph-run:graph-run` 표시 확인 → (a) 임시 폴더에서 `/graph-run:graph-run README 오타 고쳐줘` = 축별 근거 표 + 일반 세션 권고 + 파일 0건 (b) `/graph-run:graph-run 문장 5개를 각각 검수해 문체·사실 오류를 fail_class로 가르고, 문체 오류만 1회 수정 재시도` = 설계→승인→스캐폴드→드라이 체크→Workflow 실행→run-state `runs[0].runId` 기록. 드러난 결함은 **테스트부터 추가**해 수정·커밋.
-2. CHANGELOG.md에 "로컬 설치 확인 2026-08-21" 한 줄 추가.
-3. ~~GitHub push~~ 완료(2026-08-21, v0.1.0). 후속: GitHub 소스 설치 검증 `/plugin marketplace add netwaif/graph-run` → 사용자 확인 필요.
-4. 여행 KML 예제 `examples/travel-kml/` — 촬영 후 타워가 넘김(폴더 추가 = 등록, SKILL.md 수정 불필요).
+1. Orca `✳ Claude Code`가 핸드오프를 수행 중이면 그 결과를 검증한다. 새 tmux Claude를 열지 않는다.
+2. 설계 구멍 1–6을 고친 뒤에만 TDD 구현. 거절된 설계 그대로 구현 금지.
+3. Maintainer issue #1 / GitHub push는 권한 있을 때만. 이번 세션 범위 아님.
 
 ## 결정 기록
 <!-- 누적. 삭제 금지. 형식: - YYYY-MM-DD 한 줄 -->
@@ -41,6 +40,12 @@ Claude Code 마켓플레이스 플러그인 `graph-run` 제작. `/graph-run:grap
 - 2026-08-21 [보류8] CHANGELOG "로컬 설치 확인" 줄은 스모크 후 추가.
 - 2026-08-21 loadout `session-handoff` 조각만 담음(CLAUDE.md 신설, 다른 조각 없음) — 이 세션은 타워 지시를 받는 구현 세션.
 - 2026-08-21 GitHub 공개·v0.1.0 릴리즈 — https://github.com/netwaif/graph-run / https://github.com/netwaif/graph-run/releases/tag/v0.1.0 (사용자가 권한 승인 후 이 세션에서 실행).
+- 2026-08-25 Claude native를 보존하면서 Codex-native runner/model-plan/events/exact-resume를 0.3.1로 확정. Hermes는 Claude 포맷을 복제하지 않고 native Codex plugin으로 연결한다.
+- 2026-08-25 current account `Gforce10-design`의 `netwaif/graph-run` 권한은 pull=true/push=false. issue #1 제출은 완료했지만 push/PR/adoption은 주장하지 않는다.
+- 2026-08-26 모델=어느 뇌, effort=사고 깊이. 같은 방향 묶지 않음. 검수는 다른 눈+그중 cheapest_of.
+- 2026-08-26 호스트 0–5 설계 REJECT(채택 구멍 6). scaffold 빈 js+compile skip 교착.
+- 2026-08-26 graph-run 인계는 새 tmux가 아니라 이미 열린 Orca 탭 Claude Code.
+- 2026-08-26 `/progress`는 공개 IA 매핑. Claude 위젯 복제 아님.
 
 ## 파일 흔적
 <!-- 누적. 만든/고친 파일의 경로를 그대로 적는다. "설정 파일 고침" 같은 산문 금지 -->
@@ -65,3 +70,13 @@ Claude Code 마켓플레이스 플러그인 `graph-run` 제작. `/graph-run:grap
 - `SESSION.md` 이 파일
 - `CLAUDE.md` loadout session-handoff 마커 블록(세션 시작/마감 절차)
 - `SESSION.template.md` loadout 딸린 템플릿(원본 양식, 수정 금지)
+- `plugins/graph-run/skills/graph-run/scripts/codex_runner.mjs` CodexChild v0.3.1 runner
+- `plugins/graph-run/skills/graph-run/scripts/codex_model_plan.py` external-router model plan compiler
+- `tests/test_codex_runner.py`, `tests/test_codexchild_v031_repair.py`, `tests/test_codex_model_plan.py` Codex native/runtime regressions
+- `reports/codexchild-v0.3.1/maintainer-handoff/` permission packet, bundle, patches, fresh-apply proof
+- `plugins/graph-run/skills/graph-run/scripts/vendor_tier.py` `assign`/`cheapest_of`/`evaluator_pairs`
+- `plugins/graph-run/skills/graph-run/scripts/workflow_progress.py` `/progress` IA
+- `.hermes/plans/2026-08-26_190041-graph-run-host-0-5.md` 호스트 설계(REJECT)
+- `.hermes/plans/2026-08-26T19-57-30+0900-COMPRESSION_PACKET.md` SHA ad6999338a5581704a289d4b421df67916b50ad37c2169cf953b31522ba7d758
+- `.hermes/plans/2026-08-26-claude-handoff.md` Orca Claude 인계
+- `/Users/gimsuyeong/Documents/Syncthings/옵시디언/나의 제2의 뇌/00. 지식 위키/raw/dev/2026-08-26-graph-run-host-0-5.md` AlphaVaults raw
