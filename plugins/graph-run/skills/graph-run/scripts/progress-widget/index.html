@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>graph-run progress</title>
+  <style>
+    :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --fg:#e6edf3; --dim:#8b949e;
+            --run:#58a6ff; --ok:#3fb950; --bad:#f85149; --code:#d29922; }
+    body { font-family: ui-sans-serif, system-ui, sans-serif; margin:0; background:var(--bg); color:var(--fg); }
+    header { padding:10px 16px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:baseline; }
+    header .meta { color:var(--dim); font-size:12px; }
+    main { display:grid; grid-template-columns: 300px 1fr 380px; grid-template-rows: 1fr 160px; height:calc(100vh - 45px); }
+    #nav, #dagwrap, #detail, #narrator { overflow:auto; border-right:1px solid var(--line); padding:10px; }
+    #narrator { grid-column: 1 / 4; border-top:1px solid var(--line); border-right:none;
+                font-family:ui-monospace,monospace; font-size:11px; color:var(--dim); }
+    #narrator .log { color:var(--fg); }
+    .phase, .agent { padding:6px 8px; margin:3px 0; border:1px solid var(--line); border-radius:6px; cursor:pointer; font-size:13px; }
+    .phase.active, .agent.active { border-color:var(--run); }
+    .status-running { color:var(--run); } .status-done, .status-PASS, .status-success { color:var(--ok); }
+    .status-failed, .status-FAIL { color:var(--bad); } .status-pending, .status-queued { color:var(--dim); }
+    .meta { color:var(--dim); font-size:11px; }
+    pre { white-space:pre-wrap; font-size:11px; font-family:ui-monospace,monospace; }
+    #livepre { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px; min-height:120px; }
+    svg text { font-size:10px; fill:var(--fg); }
+    svg .dim { fill:var(--dim); }
+    svg rect { fill:var(--panel); stroke:var(--line); }
+    svg rect.running { stroke:var(--run); stroke-width:2; } svg rect.done, svg rect.PASS, svg rect.success { stroke:var(--ok); }
+    svg rect.failed, svg rect.FAIL { stroke:var(--bad); } svg rect.code { stroke:var(--code); stroke-dasharray:4 2; }
+    svg line { stroke:var(--line); } svg .lbl { fill:var(--dim); font-size:9px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>graph-run progress</strong>
+    <select id="runpick" style="background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:2px 6px;max-width:340px"></select>
+    <span id="runline" class="meta"></span>
+    <span class="meta">공개 IA 매핑(런→페이즈→에이전트·설계 DAG·내레이터·라이브 전사) — 원본 위젯 아님.</span>
+  </header>
+  <main>
+    <nav id="nav"></nav>
+    <section id="dagwrap"><svg id="dag" width="100%" height="600"></svg></section>
+    <section id="detail"><p class="meta">에이전트를 고르면 라이브 전사가 흐릅니다.</p></section>
+    <section id="narrator"><span class="meta">내레이터 — events.jsonl + log()</span><div id="feed"></div></section>
+  </main>
+  <script>
+    let view = null, dag = null, runId = null, pickedRunId = null;
+    let phaseIndex = 0, agentId = null, liveOffset = 0, narratorAfter = 0;
+
+    async function jget(path) { return (await fetch(path)).json(); }
+
+    function switchRun(nextId) {
+      pickedRunId = nextId;
+      runId = nextId;
+      phaseIndex = 0; agentId = null; liveOffset = 0; narratorAfter = 0;
+      const feed = document.getElementById('feed');
+      if (feed) feed.innerHTML = '';
+      document.getElementById('detail').innerHTML = '<p class="meta">에이전트를 고르면 라이브 전사가 흐릅니다.</p>';
+      tick();
+    }
+
+    function renderRunPicker(runs) {
+      const pick = document.getElementById('runpick');
+      const current = pickedRunId || (runs[0] && runs[0].run_id);
+      const wanted = runs.map(r => r.run_id).join('|');
+      if (pick.dataset.runs !== wanted) {
+        pick.dataset.runs = wanted;
+        pick.innerHTML = '';
+        runs.forEach(r => {
+          const option = document.createElement('option');
+          option.value = r.run_id;
+          option.textContent = r.run_id + ' · ' + (r.status || '-');
+          pick.appendChild(option);
+        });
+        pick.onchange = () => switchRun(pick.value);
+      }
+      if (pick.value !== current) pick.value = current;
+      return current;
+    }
+
+    async function tick() {
+      try {
+        const runs = await jget('/api/runs');
+        if (!runs.length) return;
+        runId = renderRunPicker(runs);
+        view = await jget('/api/progress/' + encodeURIComponent(runId));
+        dag = await jget('/api/runs/' + encodeURIComponent(runId) + '/dag');
+        renderNav(); renderDag();
+        await tickNarrator(); await tickLive();
+      } catch (e) { /* 서버 재시작 등은 다음 폴에 복구 */ }
+    }
+
+    async function tickNarrator() {
+      const feed = await jget('/api/runs/' + encodeURIComponent(runId) + '/narrator?after=' + narratorAfter);
+      if (!feed.entries.length) return;
+      narratorAfter = feed.count;
+      const box = document.getElementById('feed');
+      for (const entry of feed.entries) {
+        const el = document.createElement('div');
+        el.className = entry.kind;
+        el.textContent = entry.at.slice(11, 19) + '  ' + entry.text;
+        box.appendChild(el);
+      }
+      box.parentElement.scrollTop = box.parentElement.scrollHeight;
+    }
+
+    async function tickLive() {
+      if (!agentId) return;
+      const tail = await jget('/api/runs/' + encodeURIComponent(runId) + '/agent/' + agentId + '/live?digest=1&offset=' + liveOffset);
+      if (tail.size < liveOffset) { liveOffset = 0; const pre = document.getElementById('livepre'); if (pre) pre.textContent = ''; }
+      if (tail.chunk) {
+        liveOffset = tail.size;
+        const pre = document.getElementById('livepre');
+        if (pre && tail.digest && tail.digest.length) {
+          pre.textContent += tail.digest.join('\n') + '\n';
+          pre.scrollTop = pre.scrollHeight;
+        }
+      }
+    }
+
+    function renderNav() {
+      const nav = document.getElementById('nav');
+      nav.innerHTML = '<div class="meta">' + view.bucket + ' · ' + view.run_id + '</div>';
+      document.getElementById('runline').textContent = view.run_id + ' · ' + (view.status || '-');
+      view.phases.forEach((p, i) => {
+        const el = document.createElement('div');
+        el.className = 'phase' + (i === phaseIndex ? ' active' : '');
+        el.innerHTML = '<span class="status-' + p.status + '">●</span> ' + p.name +
+          ' <span class="meta">' + p.agent_count + ' agents · ' + Math.round((p.elapsed_ms || 0) / 1000) + 's</span>';
+        el.onclick = () => { phaseIndex = i; render_agents(); };
+        nav.appendChild(el);
+        if (i === phaseIndex) {
+          p.agents.forEach(a => {
+            const ael = document.createElement('div');
+            ael.className = 'agent' + (a.id === agentId ? ' active' : '');
+            ael.style.marginLeft = '14px';
+            ael.innerHTML = '<span class="status-' + a.status + '">●</span> ' + a.name +
+              ' <span class="meta">' + (a.model || '-') + '/' + (a.effort || '-') + ' · ' + (a.status || '-') + '</span>';
+            ael.onclick = () => selectAgent(a);
+            nav.appendChild(ael);
+          });
+        }
+      });
+    }
+    function render_agents() { agentId = null; renderNav(); }
+
+    async function selectAgent(agent) {
+      agentId = agent.id; liveOffset = 0;
+      renderNav();
+      const detail = document.getElementById('detail');
+      detail.innerHTML = '<h3 style="margin:4px 0">' + agent.name + '</h3>' +
+        '<div class="meta">' + (agent.role || '') + ' · ' + (agent.model || '-') + '/' + (agent.effort || '-') +
+        ' · <span class="status-' + agent.status + '">' + (agent.status || '-') + '</span></div>' +
+        '<div class="meta" style="margin-top:6px">작업 지시 (이 칸이 받은 프롬프트)</div><pre id="promptpre" class="meta"></pre>' +
+        '<div class="meta">진행 (자식 출력의 사람용 다이제스트 — 흐르는 중)</div>' +
+        '<pre id="livepre"></pre><div class="meta">결과 미리보기</div><pre>' + (agent.result_preview || '') + '</pre>';
+      try {
+        const info = await jget('/api/runs/' + encodeURIComponent(runId) + '/agent/' + agentId);
+        const el = document.getElementById('promptpre');
+        if (el) el.textContent = (info.prompt || '(프롬프트 파일 없음)').slice(0, 1200);
+      } catch (e) { /* prompt는 부가 정보 */ }
+      tickLive();
+    }
+
+    function box(svg, x, y, w, h, label, cls, sub) {
+      const ns = 'http://www.w3.org/2000/svg';
+      const rect = document.createElementNS(ns, 'rect');
+      rect.setAttribute('x', x); rect.setAttribute('y', y);
+      rect.setAttribute('width', w); rect.setAttribute('height', h);
+      rect.setAttribute('rx', 6); rect.setAttribute('class', cls || '');
+      svg.appendChild(rect);
+      const text = document.createElementNS(ns, 'text');
+      text.setAttribute('x', x + 6); text.setAttribute('y', y + 14);
+      text.textContent = label.length > 26 ? label.slice(0, 25) + '…' : label;
+      svg.appendChild(text);
+      if (sub) {
+        const stext = document.createElementNS(ns, 'text');
+        stext.setAttribute('x', x + 6); stext.setAttribute('y', y + 26);
+        stext.setAttribute('class', 'dim');
+        stext.textContent = sub.length > 28 ? sub.slice(0, 27) + '…' : sub;
+        svg.appendChild(stext);
+      }
+    }
+    function wire(svg, x1, y1, x2, y2, label) {
+      const ns = 'http://www.w3.org/2000/svg';
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', x1); line.setAttribute('y1', y1);
+      line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+      svg.appendChild(line);
+      if (label) {
+        const text = document.createElementNS(ns, 'text');
+        text.setAttribute('x', (x1 + x2) / 2); text.setAttribute('y', (y1 + y2) / 2 - 2);
+        text.setAttribute('class', 'lbl'); text.textContent = label;
+        svg.appendChild(text);
+      }
+    }
+
+    function renderDag() {
+      const svg = document.getElementById('dag');
+      svg.innerHTML = '';
+      // 1) lifecycle 체인 가로
+      let x = 10;
+      (dag.lifecycle || []).forEach((n, i) => {
+        if (i > 0) wire(svg, x - 20, 26, x, 26);
+        box(svg, x, 10, 96, 32, n.id, n.status);
+        x += 116;
+      });
+      // 2) 도메인 그래프: maker 열 → verifier 열 → route 코드 → route 라벨
+      const domain = dag.domain || { nodes: [], edges: [] };
+      const cols = { agent: 10, verifier: 240, code: 470, route: 640 };
+      const ys = { agent: 70, verifier: 70, code: 70, route: 70 };
+      const pos = {};
+      for (const n of domain.nodes) {
+        const kind = n.kind === 'code' && n.name === 'routeByFailClass' ? 'code'
+          : (n.kind === 'route' ? 'route' : (n.kind === 'verifier' ? 'verifier' : 'agent'));
+        const cx = cols[kind]; const cy = ys[kind]; ys[kind] += 48;
+        pos[n.name] = { x: cx, y: cy };
+        box(svg, cx, cy, kind === 'route' ? 220 : 200, 38, n.name,
+          (n.status || '') + (n.kind === 'code' ? ' code' : ''), n.model || (n.kind === 'code' ? 'code node' : ''));
+      }
+      for (const e of domain.edges) {
+        const a = pos[e.from]; const b = pos[e.to];
+        if (!a || !b) continue;
+        wire(svg, a.x + 200, a.y + 19, b.x, b.y + 19, e.label);
+      }
+      const maxy = Math.max(ys.agent, ys.verifier, ys.code, ys.route, 120);
+      svg.setAttribute('height', maxy + 20);
+      svg.setAttribute('viewBox', '0 0 880 ' + (maxy + 20));
+    }
+
+    setInterval(tick, 1200);
+    tick();
+  </script>
+</body>
+</html>
