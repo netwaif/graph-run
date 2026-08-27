@@ -33,11 +33,13 @@ const RUNNER_VERSION = '0.3.1'
 const HERE = path.dirname(RUNNER_FILE)
 const CHECK_SCRIPT = path.join(HERE, 'check_script.sh')
 const SANDBOXES = new Set(['read-only', 'workspace-write', 'danger-full-access'])
-const EFFORTS = new Set(['none', 'low', 'medium', 'high'])
+const EFFORTS = new Set(['none', 'low', 'medium', 'high', 'max', 'ultra', 'xhigh'])
 const MODEL_PLAN_SCHEMA = 'codexchild.model-plan.v1'
 const MODEL_PLAN_COMPILER = 'graph-run-codex-model-plan'
 const MODEL_PLAN_ROUTER = 'cross-vendor-model-effort-router'
 const SHA256_PATTERN = /^[0-9a-f]{64}$/
+const LIFECYCLE_NODE_IDS = ['FIT', 'DESIGN', 'OWNER_GATE', 'SCAFFOLD']
+const LIFECYCLE_STATUSES = new Set(['pending', 'running', 'PASS', 'FAIL', 'WAITING_OWNER'])
 
 class RunnerError extends Error {
   constructor(code, message, details = undefined) {
@@ -53,7 +55,8 @@ function usage() {
     'Usage: codex_runner.mjs --script <file> [--cwd <dir>] [--args <json> | --args-file <file>]',
     '  --state-dir <dir> --sandbox <read-only|workspace-write|danger-full-access>',
     '  [--resume-from <runId|runDir>] [--model-plan <file>]',
-    '  [--codex-home <dir>] [--codex-bin <path>]',
+    '  [--lifecycle-state <file>] [--require-lifecycle]',
+    '  [--codex-home <dir>] [--codex-bin <path>] [--grok-bin <path>] [--claude-bin <path>] [--gemini-bin <path>]',
   ].join('\n')
 }
 
@@ -61,11 +64,18 @@ function parseCli(argv) {
   const options = {}
   const valueFlags = new Set([
     '--script', '--cwd', '--args', '--args-file', '--state-dir', '--sandbox',
-    '--resume-from', '--model-plan', '--codex-home', '--codex-bin',
+    '--resume-from', '--model-plan', '--codex-home', '--codex-bin', '--grok-bin',
+    '--claude-bin', '--gemini-bin',
+    '--lifecycle-state',
   ])
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index]
     if (flag === '--help' || flag === '-h') return { help: true }
+    if (flag === '--require-lifecycle') {
+      if (Object.hasOwn(options, 'require_lifecycle')) throw new RunnerError('CLI_USAGE', `Duplicate option: ${flag}`)
+      options.require_lifecycle = true
+      continue
+    }
     if (!valueFlags.has(flag)) throw new RunnerError('CLI_USAGE', `Unknown option: ${flag}`)
     if (index + 1 >= argv.length) throw new RunnerError('CLI_USAGE', `Missing value for ${flag}`)
     const key = flag.slice(2).replaceAll('-', '_')
@@ -82,6 +92,9 @@ function parseCli(argv) {
   options.sandbox ??= 'workspace-write'
   options.codex_home ??= process.env.CODEX_HOME || path.join(homedir(), '.codex')
   options.codex_bin ??= process.env.GRAPH_RUN_CODEX_BIN || 'codex'
+  options.grok_bin ??= process.env.GRAPH_RUN_GROK_BIN || 'grok'
+  options.claude_bin ??= process.env.GRAPH_RUN_CLAUDE_BIN || 'claude'
+  options.gemini_bin ??= process.env.GRAPH_RUN_GEMINI_BIN || 'gemini'
   if (!SANDBOXES.has(options.sandbox)) {
     throw new RunnerError('CLI_USAGE', `Unsupported sandbox: ${options.sandbox}`)
   }
@@ -97,6 +110,112 @@ function stableJson(value) {
 
 function hashText(value) {
   return createHash('sha256').update(value).digest('hex')
+}
+
+function resolveBinary(requested) {
+  if (!requested) return requested
+  const candidate = requested.includes(path.sep) ? path.resolve(requested) : requested
+  return candidate.includes(path.sep) && existsSync(candidate) ? realpathSync(candidate) : candidate
+}
+
+function providerEffort(backend, effort) {
+  if (!effort) return effort
+  if ((backend === 'grok' || backend === 'codex' || backend === 'claude') && (effort === 'max' || effort === 'ultra')) return 'xhigh'
+  return effort
+}
+
+function childBackendForModel(model) {
+  const value = typeof model === 'string' ? model.trim().toLowerCase() : ''
+  if (!value) return 'codex'
+  if (/^grok(?:[-:]|$)/.test(value)) return 'grok'
+  if (/^gemini(?:[-:]|$)/.test(value)) return 'gemini'
+  if (/^(claude|opus|sonnet|haiku|fable|mythos)(?:[-:]|$)/.test(value)) return 'claude'
+  return 'codex'
+}
+
+function extractJsonObjectFromText(text) {
+  const source = String(text || '')
+  let found
+  // Markdown-fenced blocks first: real Claude/Gemini children wrap JSON in ```json fences.
+  const fence = /```[A-Za-z0-9_-]*[ \t]*\r?\n?([\s\S]*?)```/g
+  let match
+  while ((match = fence.exec(source)) !== null) {
+    try {
+      const value = JSON.parse(match[1].trim())
+      if (value && typeof value === 'object' && !Array.isArray(value)) found = value
+    } catch {
+      // keep scanning for a later parseable fenced block
+    }
+  }
+  if (found) return found
+  for (let index = 0; index < source.length; index += 1) {
+    if (source[index] !== '{') continue
+    try {
+      const value = JSON.parse(source.slice(index))
+      if (value && typeof value === 'object' && !Array.isArray(value)) found = value
+    } catch {
+      // keep scanning for a later complete object
+    }
+  }
+  if (found) return found
+  // Last resort: an object with trailing prose after it ("{...} Done.").
+  const first = source.indexOf('{')
+  const last = source.lastIndexOf('}')
+  if (first >= 0 && last > first) {
+    try {
+      const value = JSON.parse(source.slice(first, last + 1))
+      if (value && typeof value === 'object' && !Array.isArray(value)) return value
+    } catch {
+      // fall through — caller stays fail-closed
+    }
+  }
+  return found
+}
+
+function extractGrokStructuredValue(stdout) {
+  const text = String(stdout || '').trim()
+  if (!text) throw new Error('empty grok stdout')
+  const unwrap = value => {
+    if (value && typeof value === 'object' && value.stopReason && value.stopReason !== 'end_turn') {
+      throw new Error(`grok stopped: ${value.stopReason}`)
+    }
+    if (value && typeof value === 'object' && value.structuredOutput != null) {
+      return value.structuredOutput
+    }
+    if (value && typeof value === 'object' && typeof value.text === 'string') {
+      const embedded = extractJsonObjectFromText(value.text)
+      if (embedded) return embedded
+    }
+    if (value && typeof value === 'object' && Object.hasOwn(value, 'structuredOutput')) {
+      throw new Error('grok structuredOutput is null')
+    }
+    if (value && typeof value === 'object' && Object.hasOwn(value, 'result') && value.type === 'result') {
+      if (typeof value.result === 'string') {
+        const embedded = extractJsonObjectFromText(value.result)
+        if (embedded) return embedded
+      }
+      return value.result
+    }
+    return value
+  }
+  try {
+    return unwrap(JSON.parse(text))
+  } catch (error) {
+    if (String(error.message || '').startsWith('grok ')) throw error
+    const lines = text.split('\n').map(line => line.trim()).filter(Boolean)
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+      try {
+        return unwrap(JSON.parse(lines[index]))
+      } catch (inner) {
+        if (String(inner.message || '').startsWith('grok ')) throw inner
+      }
+    }
+    // Plain-text children (e.g. Gemini CLI without a JSON envelope) may emit
+    // fenced or prose-wrapped JSON across multiple lines.
+    const embedded = extractJsonObjectFromText(text)
+    if (embedded) return unwrap(embedded)
+    throw new Error('no JSON object in grok stdout')
+  }
 }
 
 function writeJson(file, value) {
@@ -166,9 +285,17 @@ function spawnCapture(command, args, options) {
     }
     child.stdout.on('data', chunk => {
       stdout.push(chunk)
+      if (options.stdoutFile) {
+        try { appendFileSync(options.stdoutFile, chunk) } catch { /* live tail is best-effort */ }
+      }
       emitStdoutLines(chunk.toString('utf8'))
     })
-    child.stderr.on('data', chunk => stderr.push(chunk))
+    child.stderr.on('data', chunk => {
+      stderr.push(chunk)
+      if (options.stderrFile) {
+        try { appendFileSync(options.stderrFile, chunk) } catch { /* live tail is best-effort */ }
+      }
+    })
     child.on('error', reject)
     child.on('close', (code, signal) => {
       emitStdoutLines('', true)
@@ -481,6 +608,49 @@ function readModelPlan(options, cwd) {
   }
 }
 
+function readLifecycleState(options, cwd) {
+  if (options.lifecycle_state === undefined) return { nodes: {} }
+  const file = path.resolve(cwd, options.lifecycle_state)
+  if (!existsSync(file) || !statSync(file).isFile()) {
+    throw new RunnerError('LIFECYCLE_STATE_MISSING', `Lifecycle state does not exist: ${file}`)
+  }
+  let document
+  try {
+    document = JSON.parse(readFileSync(file, 'utf8'))
+  } catch (error) {
+    throw new RunnerError('LIFECYCLE_STATE_INVALID', `Invalid lifecycle state JSON: ${error.message}`)
+  }
+  if (document === null || typeof document !== 'object' || Array.isArray(document)) {
+    throw new RunnerError('LIFECYCLE_STATE_INVALID', 'Lifecycle state must be a JSON object')
+  }
+  const nodes = document.nodes
+  if (nodes === null || typeof nodes !== 'object' || Array.isArray(nodes)) {
+    throw new RunnerError('LIFECYCLE_STATE_INVALID', 'Lifecycle state nodes must be an object')
+  }
+  const normalized = {}
+  for (const [name, entry] of Object.entries(nodes)) {
+    if (!LIFECYCLE_NODE_IDS.includes(name)) {
+      throw new RunnerError('LIFECYCLE_STATE_INVALID', `Unknown lifecycle node: ${name}`)
+    }
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new RunnerError('LIFECYCLE_STATE_INVALID', `Lifecycle node ${name} must be an object`)
+    }
+    if (!LIFECYCLE_STATUSES.has(entry.status)) {
+      throw new RunnerError('LIFECYCLE_STATE_INVALID', `Invalid status for ${name}`)
+    }
+    if (entry.status === 'PASS') {
+      if (typeof entry.receipt_sha256 !== 'string' || !SHA256_PATTERN.test(entry.receipt_sha256)) {
+        throw new RunnerError('LIFECYCLE_STATE_INVALID', `PASS node ${name} requires receipt_sha256`)
+      }
+    }
+    normalized[name] = {
+      status: entry.status,
+      ...(entry.receipt_sha256 ? { receipt_sha256: entry.receipt_sha256 } : {}),
+    }
+  }
+  return { nodes: normalized, source: realpathSync(file) }
+}
+
 function nodeLabel(value, field) {
   if (value === undefined || value === null) return null
   if (typeof value !== 'string' || !value || value.length > 160 || /[\x00-\x1f\x7f]/.test(value)) {
@@ -523,7 +693,7 @@ function resolveNodeOptions(options, nodeId, context, prompt) {
   const model = options.model ?? planEntry?.model
   const effort = options.effort ?? planEntry?.effort ?? null
   if (effort !== null && (typeof effort !== 'string' || !EFFORTS.has(effort))) {
-    throw new RunnerError('AGENT_OPTIONS_INVALID', 'effort must be one of none, low, medium, or high')
+    throw new RunnerError('AGENT_OPTIONS_INVALID', 'effort must be one of none, low, medium, high, max, ultra, or xhigh')
   }
   return {
     publicOptions: {
@@ -644,6 +814,8 @@ function createRuntime(context) {
   function updateLiveNode(nodeId, nodePhase, nodeOptions, status, startedMs, lastActivity = null) {
     const node = {
       ...nodeEventData(nodeId, nodePhase, nodeOptions),
+      kind: 'agent',
+      selectable: true,
       status,
       elapsed_ms: Math.max(0, Date.now() - startedMs),
       ...(lastActivity === null ? {} : { last_activity: lastActivity }),
@@ -651,6 +823,45 @@ function createRuntime(context) {
     liveStatus.nodes[nodeId] = node
     persistLiveStatus()
     renderLiveNode(node)
+    syncLifecycleFromAgent(nodeId, nodePhase, status)
+  }
+
+  function syncLifecycleFromAgent(nodeId, nodePhase, status) {
+    if (!LIFECYCLE_NODE_IDS.includes(nodePhase)) return
+    const lifecycle = liveStatus.nodes[nodePhase]
+    if (!lifecycle || lifecycle.kind !== 'lifecycle') return
+    const mapped = status === 'done' ? 'PASS' : status === 'failed' ? 'FAIL' : status
+    liveStatus.nodes[nodePhase] = {
+      ...lifecycle,
+      status: mapped,
+      running_agent: nodeId,
+    }
+    persistLiveStatus()
+    renderLiveNode(liveStatus.nodes[nodePhase])
+  }
+
+  function seedLifecycleNodes() {
+    const nodeIds = LIFECYCLE_NODE_IDS
+    for (const nodeId of nodeIds) {
+      const overlay = context.lifecycleState?.nodes?.[nodeId] || {}
+      const node = {
+        node_id: nodeId,
+        kind: 'lifecycle',
+        selectable: true,
+        name: nodeId,
+        task: nodeId,
+        role: 'lifecycle',
+        phase: nodeId,
+        status: overlay.status || 'pending',
+        elapsed_ms: 0,
+        observation_status: 'not_requested',
+        ...(overlay.receipt_sha256 ? { receipt_sha256: overlay.receipt_sha256 } : {}),
+      }
+      liveStatus.nodes[nodeId] = node
+      renderLiveNode(node)
+    }
+    persistLiveStatus()
+    emitEvent('lifecycle_seed', { node_ids: nodeIds })
   }
 
   function observedString(value) {
@@ -718,6 +929,7 @@ function createRuntime(context) {
   }
 
   function startRun(data = {}) {
+    seedLifecycleNodes()
     persistLiveStatus()
     emitEvent('run_start', data)
   }
@@ -748,9 +960,15 @@ function createRuntime(context) {
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
       throw new RunnerError('AGENT_OPTIONS_INVALID', 'agent options must be an object')
     }
+    const nodePhase = publicNodeLabel(options.phase ?? currentPhase, 'phase', prompt)
+    if (context.requireLifecycle && !LIFECYCLE_NODE_IDS.includes(nodePhase)) {
+      const owner = liveStatus.nodes.OWNER_GATE
+      if (!owner || owner.status !== 'PASS') {
+        throw new RunnerError('OWNER_GATE_NOT_PASSED', 'Execution nodes require OWNER_GATE PASS')
+      }
+    }
     nodeCounter += 1
     const nodeId = `node-${String(nodeCounter).padStart(4, '0')}`
-    const nodePhase = publicNodeLabel(options.phase ?? currentPhase, 'phase', prompt)
     const resolvedOptions = resolveNodeOptions(options, nodeId, context, prompt)
     const nodeOptions = resolvedOptions.publicOptions
     const modelArgument = resolvedOptions.modelArgument
@@ -863,29 +1081,102 @@ function createRuntime(context) {
     const lastMessageFile = path.join(nodeTranscriptDir, 'last-message.txt')
     const schemaFile = schema === null ? null : path.join(nodeTranscriptDir, 'output-schema.json')
     if (schemaFile) writeJson(schemaFile, codexOutputSchema(schema))
+    const backend = childBackendForModel(modelArgument)
+    const wiredEffort = providerEffort(backend, effortArgument)
+    const promptFile = path.join(nodeTranscriptDir, 'prompt.txt')
+    const schemaPrompt = schemaFile
+      ? `${prompt}\n\nReturn only JSON matching this schema:\n${JSON.stringify(codexOutputSchema(schema), null, 2)}\n`
+      : prompt
+    const stdoutPrompt = backend === 'codex' ? prompt : schemaPrompt
+    writeFileSync(promptFile, stdoutPrompt, 'utf8')
 
-    const childArgs = [
-      'exec',
-      '--ephemeral',
-      '--sandbox', context.sandbox,
-      '-C', context.cwd,
-      '--json',
-    ]
-    if (modelArgument) childArgs.push('--model', modelArgument)
-    if (effortArgument) {
-      childArgs.push('-c', `model_reasoning_effort="${effortArgument}"`)
+    const spawnSpec = {
+      grok: {
+        bin: context.grokBin,
+        args: [
+          '--cwd', context.cwd,
+          '--sandbox', context.sandbox,
+          '--output-format', 'json',
+          '--always-approve',
+          '--disable-web-search',
+          '--prompt-file', promptFile,
+          '--permission-mode', 'bypassPermissions',
+          '--max-turns', '40',
+          '--verbatim',
+          ...(modelArgument ? ['--model', modelArgument] : []),
+          ...(wiredEffort ? ['--reasoning-effort', wiredEffort] : []),
+        ],
+        env: { ...process.env },
+        spawnCode: 'GROK_CLI_SPAWN_FAILED',
+        spawnMessage: 'Could not spawn Grok CLI',
+        childCode: 'GROK_CHILD_FAILED',
+        outputCode: 'GROK_OUTPUT_INVALID',
+      },
+      claude: {
+        bin: context.claudeBin,
+        args: [
+          '-p', stdoutPrompt,
+          '--output-format', 'json',
+          '--dangerously-skip-permissions',
+          ...(modelArgument ? ['--model', modelArgument] : []),
+          ...(wiredEffort ? ['--effort', wiredEffort] : []),
+        ],
+        env: { ...process.env },
+        spawnCode: 'CLAUDE_CLI_SPAWN_FAILED',
+        spawnMessage: 'Could not spawn Claude CLI',
+        childCode: 'CLAUDE_CHILD_FAILED',
+        outputCode: 'CLAUDE_OUTPUT_INVALID',
+      },
+      gemini: {
+        bin: context.geminiBin,
+        args: [
+          '-p', stdoutPrompt,
+          '-y',
+          ...(modelArgument ? ['--model', modelArgument] : []),
+        ],
+        env: { ...process.env },
+        spawnCode: 'GEMINI_CLI_SPAWN_FAILED',
+        spawnMessage: 'Could not spawn Gemini CLI',
+        childCode: 'GEMINI_CHILD_FAILED',
+        outputCode: 'GEMINI_OUTPUT_INVALID',
+      },
+      codex: {
+        bin: context.codexBin,
+        args: [
+          'exec',
+          '--ephemeral',
+          '--sandbox', context.sandbox,
+          '-C', context.cwd,
+          '--json',
+          ...(modelArgument ? ['--model', modelArgument] : []),
+          ...(wiredEffort ? ['-c', `model_reasoning_effort="${wiredEffort}"`] : []),
+          ...(schemaFile ? ['--output-schema', schemaFile] : []),
+          '--output-last-message', lastMessageFile,
+          prompt,
+        ],
+        env: { ...process.env, CODEX_HOME: context.codexHome },
+        spawnCode: 'CODEX_CLI_SPAWN_FAILED',
+        spawnMessage: 'Could not spawn Codex CLI',
+        childCode: 'CODEX_CHILD_FAILED',
+        outputCode: 'CODEX_LAST_MESSAGE_MISSING',
+      },
     }
-    if (schemaFile) childArgs.push('--output-schema', schemaFile)
-    childArgs.push('--output-last-message', lastMessageFile, prompt)
-    const redactedArgs = childArgs
-      .slice(0, -1)
-      .map(argument => redactText(argument, [prompt]))
-      .concat(`<prompt sha256:${promptHash}>`)
+    const spec = spawnSpec[backend] || spawnSpec.codex
+    const childBin = spec.bin
+    const childArgs = spec.args
+    const childEnv = spec.env
+    const spawnCode = spec.spawnCode
+    const spawnMessage = spec.spawnMessage
+    const redactedArgs = childArgs.map(argument => {
+      if (argument === prompt) return `<prompt sha256:${promptHash}>`
+      return redactText(argument, [prompt])
+    })
     const commandMetadata = {
-      executable: path.basename(context.codexBin),
+      backend,
+      executable: path.basename(childBin),
       argv: redactedArgs,
       cwd: context.cwd,
-      environment: { CODEX_HOME: context.codexHome },
+      environment: backend === 'codex' ? { CODEX_HOME: context.codexHome } : {},
       nodeId,
       phase: nodePhase,
       ...nodeOptions,
@@ -894,9 +1185,14 @@ function createRuntime(context) {
 
     let child
     try {
-      child = await spawnCapture(context.codexBin, childArgs, {
+      // 라이브 전사: 자식이 도는 동안 stdout/stderr를 즉시 transcript 파일로 흘린다.
+      writeFileSync(path.join(nodeTranscriptDir, 'stdout.txt'), '', 'utf8')
+      writeFileSync(path.join(nodeTranscriptDir, 'stderr.txt'), '', 'utf8')
+      child = await spawnCapture(childBin, childArgs, {
         cwd: context.cwd,
-        env: { ...process.env, CODEX_HOME: context.codexHome },
+        env: childEnv,
+        stdoutFile: path.join(nodeTranscriptDir, 'stdout.txt'),
+        stderrFile: path.join(nodeTranscriptDir, 'stderr.txt'),
         onStdoutLine: line => handleCodexEventLine(
           line,
           nodeId,
@@ -906,21 +1202,35 @@ function createRuntime(context) {
         ),
       })
     } catch (error) {
-      throw failNode('CODEX_CLI_SPAWN_FAILED', `Could not spawn Codex CLI: ${error.message}`)
+      throw failNode(spawnCode, `${spawnMessage}: ${error.message}`)
     }
     writeFileSync(path.join(nodeTranscriptDir, 'stdout.txt'), child.stdout, 'utf8')
     writeFileSync(path.join(nodeTranscriptDir, 'stderr.txt'), child.stderr, 'utf8')
     if (child.code !== 0) {
       const details = {
         nodeId,
+        backend,
         exitCode: child.code,
         signal: child.signal,
         stderr: redactText(child.stderr, [prompt]),
       }
-      throw failNode('CODEX_CHILD_FAILED', `Codex child exited with status ${child.code}`, details)
+      const failCode = spec.childCode
+      throw failNode(failCode, `${backend} child exited with status ${child.code}`, details)
+    }
+    if (backend !== 'codex') {
+      try {
+        const extracted = schema === null ? child.stdout.trim() : extractGrokStructuredValue(child.stdout)
+        writeFileSync(
+          lastMessageFile,
+          typeof extracted === 'string' ? extracted : `${JSON.stringify(extracted)}\n`,
+          'utf8',
+        )
+      } catch (error) {
+        throw failNode(spec.outputCode, `${backend} child did not emit usable output: ${error.message}`, { nodeId })
+      }
     }
     if (!existsSync(lastMessageFile)) {
-      throw failNode('CODEX_LAST_MESSAGE_MISSING', 'Codex child did not write --output-last-message', { nodeId })
+      throw failNode(spec.outputCode, `${backend} child did not write last-message`, { nodeId })
     }
 
     const raw = readFileSync(lastMessageFile, 'utf8')
@@ -1110,8 +1420,12 @@ async function execute(options) {
   const codexBin = requestedCodexBin.includes(path.sep) && existsSync(requestedCodexBin)
     ? realpathSync(requestedCodexBin)
     : requestedCodexBin
+  const grokBin = resolveBinary(options.grok_bin)
+  const claudeBin = resolveBinary(options.claude_bin)
+  const geminiBin = resolveBinary(options.gemini_bin)
   const args = readArgs(options, cwd)
   const modelPlan = readModelPlan(options, cwd)
+  const lifecycleState = readLifecycleState(options, cwd)
   if (!existsSync(requestedScript) || !statSync(requestedScript).isFile()) {
     throw new RunnerError('SCRIPT_MISSING', `Workflow script does not exist: ${requestedScript}`)
   }
@@ -1156,6 +1470,9 @@ async function execute(options) {
     modelPlan: modelPlanFile,
     modelPlanHash: modelPlan.hash,
     modelPlanSource: modelPlan.source,
+    grokBin,
+    claudeBin,
+    geminiBin,
     startedAt: now(),
   }
   writeJson(path.join(runDir, 'run.json'), runMetadata)
@@ -1175,12 +1492,17 @@ async function execute(options) {
     sandboxHash: hashText(options.sandbox),
     codexHome,
     codexBin,
+    grokBin,
+    claudeBin,
+    geminiBin,
     runnerVersion: RUNNER_VERSION,
     runnerHash,
     scriptHash,
     argsHash,
     modelPlan: modelPlan.document,
     modelPlanHash: modelPlan.hash,
+    lifecycleState,
+    requireLifecycle: Boolean(options.require_lifecycle),
     resumeRunId,
     resumeRecords: loadResumeRecords(resumeDir),
   }

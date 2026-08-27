@@ -11,6 +11,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from vendor_tier import assign
+
 
 ROUTING_SPEC_SCHEMA = "codexchild.routing-spec.v1"
 MODEL_PLAN_SCHEMA = "codexchild.model-plan.v1"
@@ -101,7 +103,7 @@ def load_spec(path: Path) -> tuple[dict, bytes]:
     return spec, raw
 
 
-def recommend(router: Path, surface: str, name: str, node: object) -> dict:
+def recommend(router: Path, surface: str, name: str, node: object, assignment: str | None = None, producer_model: str | None = None) -> dict:
     if not isinstance(node, dict):
         raise PlanError(f"node {name} must be an object")
     display_task = safe_label(node.get("task"), f"nodes.{name}.task")
@@ -163,6 +165,18 @@ def recommend(router: Path, surface: str, name: str, node: object) -> dict:
     router_version = result.get("router_version")
     decision_source = result.get("decision_source")
     evidence_tier = result.get("evidence_tier")
+    if isinstance(node.get("model"), str) and node["model"]:
+        model = safe_label(node["model"], f"nodes.{name}.model")
+        decision_source = "owner_pin"
+    elif assignment == "work-tier":
+        assigned = assign(node, producer_model)
+        model = assigned["model"]
+        effort = assigned["effort"]
+        decision_source = "work_tier"
+    if isinstance(node.get("effort"), str) and node["effort"]:
+        effort = node["effort"]
+        if isinstance(node.get("model"), str) and node["model"]:
+            decision_source = "owner_pin"
     for field, value in (
         ("router_version", router_version),
         ("decision_source", decision_source),
@@ -200,10 +214,26 @@ def compile_plan(router: Path, spec_path: Path) -> dict:
     if not router.is_file():
         raise PlanError(f"router does not exist: {router}")
     spec, raw_spec = load_spec(spec_path)
-    nodes = {
-        name: recommend(router, spec["surface"], name, spec["nodes"][name])
-        for name in sorted(spec["nodes"])
-    }
+    assignment = spec.get("assignment")
+    producers: dict[str, str] = {}
+    nodes: dict[str, dict] = {}
+    for name in sorted(spec["nodes"]):
+        if str(name).endswith("_verifier"):
+            continue
+        nodes[name] = recommend(router, spec["surface"], name, spec["nodes"][name], assignment)
+        producers[name] = nodes[name]["model"]
+    for name in sorted(spec["nodes"]):
+        if not str(name).endswith("_verifier"):
+            continue
+        parent = name[: -len("_verifier")]
+        nodes[name] = recommend(
+            router,
+            spec["surface"],
+            name,
+            spec["nodes"][name],
+            assignment,
+            producers.get(parent),
+        )
     versions = {entry["recommendation"]["router_version"] for entry in nodes.values()}
     if len(versions) != 1:
         raise PlanError(f"router returned inconsistent versions: {sorted(versions)}")

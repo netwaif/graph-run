@@ -1,0 +1,175 @@
+{
+  "schema_version": "codexchild.routing-spec.v1",
+  "surface": "codex",
+  "assignment": "work-tier",
+  "nodes": {
+    "fit": {
+      "task": "Fit check",
+      "router_task": "Judge whether this task needs a graph: branching, fail paths, isolation, resume, join.",
+      "role": "ARCHITECT",
+      "axes": {
+        "verifiable": "yes",
+        "failcost": "high",
+        "volume": "low",
+        "depth": "deep"
+      },
+      "axes_ext": {
+        "handoff_cost": "high",
+        "spec_readiness": "executable",
+        "decomposability": "single",
+        "context_dependency": "high",
+        "verifier_available": "yes",
+        "task_family": "architecture",
+        "role": "ARCHITECT"
+      },
+      "optimization_goal": "quality"
+    },
+    "fit_verifier": {
+      "task": "Fit verify",
+      "router_task": "Independently verify the fit verdict against the five axes. Do not reuse producer reasoning.",
+      "role": "EVALUATOR",
+      "axes": {
+        "verifiable": "yes",
+        "failcost": "high",
+        "volume": "low",
+        "depth": "mid"
+      },
+      "axes_ext": {
+        "handoff_cost": "high",
+        "spec_readiness": "executable",
+        "decomposability": "single",
+        "context_dependency": "high",
+        "verifier_available": "yes",
+        "task_family": "evaluation",
+        "role": "EVALUATOR"
+      },
+      "optimization_goal": "quality"
+    },
+    "design": {
+      "task": "Graph design",
+      "router_task": "Compute nodes, edges, and per-node model/effort from task difficulty.",
+      "role": "ARCHITECT",
+      "axes": {
+        "verifiable": "yes",
+        "failcost": "high",
+        "volume": "low",
+        "depth": "deep"
+      },
+      "axes_ext": {
+        "handoff_cost": "high",
+        "spec_readiness": "executable",
+        "decomposability": "single",
+        "context_dependency": "high",
+        "verifier_available": "yes",
+        "task_family": "architecture",
+        "role": "ARCHITECT"
+      },
+      "optimization_goal": "quality"
+    },
+    "design_verifier": {
+      "task": "Design verify",
+      "router_task": "Check node/model plan for producer/evaluator split and missing inner loops.",
+      "role": "EVALUATOR",
+      "axes": {
+        "verifiable": "yes",
+        "failcost": "mid",
+        "volume": "low",
+        "depth": "mid"
+      },
+      "axes_ext": {
+        "handoff_cost": "high",
+        "spec_readiness": "executable",
+        "decomposability": "single",
+        "context_dependency": "high",
+        "verifier_available": "yes",
+        "task_family": "evaluation",
+        "role": "EVALUATOR"
+      },
+      "optimization_goal": "quality"
+    },
+    "fit_retry1": {
+      "task": "Fit check retry",
+      "router_task": "Judge whether this task needs a graph: branching, fail paths, isolation, resume, join. Retry after a rejected attempt; the reviewer notes are attached to the prompt.",
+      "role": "ARCHITECT",
+      "axes": {
+        "verifiable": "yes",
+        "failcost": "high",
+        "volume": "low",
+        "depth": "deep"
+      },
+      "axes_ext": {
+        "handoff_cost": "high",
+        "spec_readiness": "executable",
+        "decomposability": "single",
+        "context_dependency": "high",
+        "verifier_available": "yes",
+        "task_family": "architecture",
+        "role": "ARCHITECT"
+      },
+      "optimization_goal": "quality"
+    },
+    "fit_verifier_retry1": {
+      "task": "Fit verify retry",
+      "router_task": "Independently verify the fit verdict against the five axes. Do not reuse producer reasoning. Retry after a rejected attempt; the reviewer notes are attached to the prompt.",
+      "role": "EVALUATOR",
+      "axes": {
+        "verifiable": "yes",
+        "failcost": "high",
+        "volume": "low",
+        "depth": "mid"
+      },
+      "axes_ext": {
+        "handoff_cost": "high",
+        "spec_readiness": "executable",
+        "decomposability": "single",
+        "context_dependency": "high",
+        "verifier_available": "yes",
+        "task_family": "evaluation",
+        "role": "EVALUATOR"
+      },
+      "optimization_goal": "quality"
+    },
+    "design_retry1": {
+      "task": "Graph design retry",
+      "router_task": "Compute nodes, edges, and per-node model/effort from task difficulty. Retry after a rejected attempt; the reviewer notes are attached to the prompt.",
+      "role": "ARCHITECT",
+      "axes": {
+        "verifiable": "yes",
+        "failcost": "high",
+        "volume": "low",
+        "depth": "deep"
+      },
+      "axes_ext": {
+        "handoff_cost": "high",
+        "spec_readiness": "executable",
+        "decomposability": "single",
+        "context_dependency": "high",
+        "verifier_available": "yes",
+        "task_family": "architecture",
+        "role": "ARCHITECT"
+      },
+      "optimization_goal": "quality"
+    },
+    "design_verifier_retry1": {
+      "task": "Design verify retry",
+      "router_task": "Check node/model plan for producer/evaluator split and missing inner loops. Retry after a rejected attempt; the reviewer notes are attached to the prompt.",
+      "role": "EVALUATOR",
+      "axes": {
+        "verifiable": "yes",
+        "failcost": "mid",
+        "volume": "low",
+        "depth": "mid"
+      },
+      "axes_ext": {
+        "handoff_cost": "high",
+        "spec_readiness": "executable",
+        "decomposability": "single",
+        "context_dependency": "high",
+        "verifier_available": "yes",
+        "task_family": "evaluation",
+        "role": "EVALUATOR"
+      },
+      "optimization_goal": "quality"
+    }
+  }
+}

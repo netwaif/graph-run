@@ -41,9 +41,17 @@ class RunnerFixture:
             const lastIndex = argv.indexOf('--output-last-message')
             if (lastIndex < 0 || !argv[lastIndex + 1]) process.exit(91)
             const schemaIndex = argv.indexOf('--output-schema')
+            const counterFile = process.env.FAKE_CODEX_CALLS + '.n'
+            let n = 0
+            try { n = Number(fs.readFileSync(counterFile, 'utf8')) || 0 } catch {}
+            fs.writeFileSync(counterFile, String(n + 1))
+            const outputs = JSON.parse(process.env.FAKE_CODEX_OUTPUTS || '[]')
             let output = process.env.FAKE_CODEX_TEXT || 'plain fake response'
             if (schemaIndex >= 0) {
               output = process.env.FAKE_CODEX_OUTPUT || '{"pass":true,"note":"structured"}'
+              if (outputs[n] !== undefined) {
+                output = typeof outputs[n] === 'string' ? outputs[n] : JSON.stringify(outputs[n])
+              }
             }
             const events = JSON.parse(process.env.FAKE_CODEX_EVENTS || '[]')
             for (const event of events) process.stdout.write(JSON.stringify(event) + '\\n')
@@ -51,11 +59,85 @@ class RunnerFixture:
             fs.writeFileSync(argv[lastIndex + 1], output)
         """))
         self.codex_bin.chmod(0o755)
+        self.grok_calls_file = self.root / "grok-calls.jsonl"
+        self.grok_bin = fake_dir / "grok"
+        self.grok_bin.write_text(textwrap.dedent("""\
+            #!/usr/bin/env node
+            const fs = require('node:fs')
+            const argv = process.argv.slice(2)
+            fs.appendFileSync(process.env.FAKE_GROK_CALLS, JSON.stringify({
+              argv,
+            }) + '\\n')
+            const exitCode = Number(process.env.FAKE_GROK_EXIT || 0)
+            if (exitCode) process.exit(exitCode)
+            const promptIndex = argv.indexOf('--prompt-file')
+            if (promptIndex < 0 || !argv[promptIndex + 1] || !fs.existsSync(argv[promptIndex + 1])) process.exit(92)
+            const counterFile = process.env.FAKE_CODEX_CALLS + '.n'
+            let n = 0
+            try { n = Number(fs.readFileSync(counterFile, 'utf8')) || 0 } catch {}
+            fs.writeFileSync(counterFile, String(n + 1))
+            const outputs = JSON.parse(process.env.FAKE_CODEX_OUTPUTS || '[]')
+            let output = process.env.FAKE_GROK_OUTPUT || process.env.FAKE_GROK_TEXT || '{"pass":true,"note":"structured"}'
+            if (outputs[n] !== undefined) output = typeof outputs[n] === 'string' ? outputs[n] : JSON.stringify(outputs[n])
+            process.stdout.write(output + '\\n')
+        """))
+        self.grok_bin.chmod(0o755)
+        self.claude_calls_file = self.root / "claude-calls.jsonl"
+        self.claude_bin = fake_dir / "claude"
+        self.claude_bin.write_text(textwrap.dedent("""\
+            #!/usr/bin/env node
+            const fs = require('node:fs')
+            const argv = process.argv.slice(2)
+            fs.appendFileSync(process.env.FAKE_CLAUDE_CALLS, JSON.stringify({ argv }) + '\\n')
+            if (Number(process.env.FAKE_CLAUDE_EXIT || 0)) process.exit(Number(process.env.FAKE_CLAUDE_EXIT))
+            const counterFile = process.env.FAKE_CODEX_CALLS + '.n'
+            let n = 0
+            try { n = Number(fs.readFileSync(counterFile, 'utf8')) || 0 } catch {}
+            fs.writeFileSync(counterFile, String(n + 1))
+            const outputs = JSON.parse(process.env.FAKE_CODEX_OUTPUTS || '[]')
+            let output = process.env.FAKE_CLAUDE_OUTPUT || '{"pass":true,"note":"structured"}'
+            if (outputs[n] !== undefined) output = typeof outputs[n] === 'string' ? outputs[n] : JSON.stringify(outputs[n])
+            process.stdout.write(output + '\\n')
+        """))
+        self.claude_bin.chmod(0o755)
+        self.gemini_calls_file = self.root / "gemini-calls.jsonl"
+        self.gemini_bin = fake_dir / "gemini"
+        self.gemini_bin.write_text(textwrap.dedent("""\
+            #!/usr/bin/env node
+            const fs = require('node:fs')
+            const argv = process.argv.slice(2)
+            fs.appendFileSync(process.env.FAKE_GEMINI_CALLS, JSON.stringify({ argv }) + '\\n')
+            if (Number(process.env.FAKE_GEMINI_EXIT || 0)) process.exit(Number(process.env.FAKE_GEMINI_EXIT))
+            const counterFile = process.env.FAKE_CODEX_CALLS + '.n'
+            let n = 0
+            try { n = Number(fs.readFileSync(counterFile, 'utf8')) || 0 } catch {}
+            fs.writeFileSync(counterFile, String(n + 1))
+            const outputs = JSON.parse(process.env.FAKE_CODEX_OUTPUTS || '[]')
+            let output = process.env.FAKE_GEMINI_OUTPUT || '{"pass":true,"note":"structured"}'
+            if (outputs[n] !== undefined) output = typeof outputs[n] === 'string' ? outputs[n] : JSON.stringify(outputs[n])
+            process.stdout.write(output + '\\n')
+        """))
+        self.gemini_bin.chmod(0o755)
 
     def calls(self):
         if not self.calls_file.exists():
             return []
         return [json.loads(line) for line in self.calls_file.read_text().splitlines()]
+
+    def grok_calls(self):
+        if not self.grok_calls_file.exists():
+            return []
+        return [json.loads(line) for line in self.grok_calls_file.read_text().splitlines()]
+
+    def claude_calls(self):
+        if not self.claude_calls_file.exists():
+            return []
+        return [json.loads(line) for line in self.claude_calls_file.read_text().splitlines()]
+
+    def gemini_calls(self):
+        if not self.gemini_calls_file.exists():
+            return []
+        return [json.loads(line) for line in self.gemini_calls_file.read_text().splitlines()]
 
     def model_plan(self, nodes):
         routes = {}
@@ -127,6 +209,7 @@ class RunnerFixture:
         resume_from=None,
         model_plan=None,
         env=None,
+        extra_cli=None,
     ):
         script = self.cwd / "workflow.js"
         script.write_text(textwrap.dedent(source))
@@ -138,6 +221,9 @@ class RunnerFixture:
             "--sandbox", "read-only",
             "--codex-bin", str(self.codex_bin),
             "--codex-home", str(self.codex_home),
+            "--grok-bin", str(self.grok_bin),
+            "--claude-bin", str(self.claude_bin),
+            "--gemini-bin", str(self.gemini_bin),
         ]
         if args_file:
             args_path = self.cwd / "args.json"
@@ -151,12 +237,49 @@ class RunnerFixture:
             model_plan_path = self.cwd / "model-plan.json"
             model_plan_path.write_text(json.dumps(model_plan, ensure_ascii=False))
             command += ["--model-plan", str(model_plan_path)]
-        child_env = dict(os.environ, FAKE_CODEX_CALLS=str(self.calls_file))
+        if extra_cli:
+            command += list(extra_cli)
+        child_env = dict(
+            os.environ,
+            FAKE_CODEX_CALLS=str(self.calls_file),
+            FAKE_GROK_CALLS=str(self.grok_calls_file),
+            FAKE_CLAUDE_CALLS=str(self.claude_calls_file),
+            FAKE_GEMINI_CALLS=str(self.gemini_calls_file),
+        )
         child_env.update(env or {})
         completed = subprocess.run(command, capture_output=True, text=True, env=child_env)
         lines = [line for line in completed.stdout.splitlines() if line.strip()]
         payload = json.loads(lines[-1]) if lines else None
         return completed, payload
+
+    def run_async(self, source, *, args=None, env=None, extra_cli=None):
+        """Popen variant — 러너가 도는 동안 파일 부수효과를 관찰할 때 쓴다."""
+        script = self.cwd / "workflow.js"
+        script.write_text(textwrap.dedent(source))
+        command = [
+            "node", str(RUNNER),
+            "--script", str(script),
+            "--cwd", str(self.cwd),
+            "--state-dir", str(self.state_dir),
+            "--sandbox", "read-only",
+            "--codex-bin", str(self.codex_bin),
+            "--codex-home", str(self.codex_home),
+            "--grok-bin", str(self.grok_bin),
+            "--claude-bin", str(self.claude_bin),
+            "--gemini-bin", str(self.gemini_bin),
+            "--args", json.dumps(args or {}, ensure_ascii=False),
+        ]
+        if extra_cli:
+            command += list(extra_cli)
+        child_env = dict(
+            os.environ,
+            FAKE_CODEX_CALLS=str(self.calls_file),
+            FAKE_GROK_CALLS=str(self.grok_calls_file),
+            FAKE_CLAUDE_CALLS=str(self.claude_calls_file),
+            FAKE_GEMINI_CALLS=str(self.gemini_calls_file),
+        )
+        child_env.update(env or {})
+        return subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=child_env)
 
 
 class TestCodexRunner(unittest.TestCase):
@@ -341,7 +464,7 @@ class TestCodexRunner(unittest.TestCase):
         status = json.loads(status_file.read_text())
         self.assertEqual(status["schema_version"], "codexchild.live-status.v1")
         self.assertEqual(status["status"], "success")
-        node = next(iter(status["nodes"].values()))
+        node = next(value for value in status["nodes"].values() if value.get("kind") == "agent")
         self.assertEqual(node["status"], "done")
         self.assertEqual(node["task"], "Implement bounded feature")
         self.assertEqual(node["role"], "implementation-producer")
@@ -359,6 +482,89 @@ class TestCodexRunner(unittest.TestCase):
         self.assertIn("gpt-5.6-terra", completed.stderr)
         self.assertIn("medium", completed.stderr)
         self.assertIn("done", completed.stderr)
+
+    def test_live_status_seeds_lifecycle_nodes_as_selectable(self):
+        fx = RunnerFixture()
+        completed, payload = fx.run("""
+            export const meta = { name: 'lifecycle', description: 'seed', phases: [] }
+            return await agent('do work', {
+              name: 'worker',
+              task: 'Do work',
+              role: 'worker',
+            })
+        """)
+        self.assertEqual(completed.returncode, 0, completed.stderr + completed.stdout)
+        self.assertIsInstance(payload, dict)
+        assert isinstance(payload, dict)
+        run_dir = Path(payload["runDir"])
+        status = json.loads((run_dir / "live-status.json").read_text())
+        ids = list(status["nodes"])
+        self.assertEqual(ids[:4], ["FIT", "DESIGN", "OWNER_GATE", "SCAFFOLD"])
+        for node_id in ids[:4]:
+            node = status["nodes"][node_id]
+            self.assertEqual(node["kind"], "lifecycle")
+            self.assertIs(node["selectable"], True)
+            self.assertEqual(node["node_id"], node_id)
+            self.assertEqual(node["status"], "pending")
+        agents = [node for node in status["nodes"].values() if node.get("kind") == "agent"]
+        self.assertEqual(len(agents), 1)
+        self.assertEqual(agents[0]["name"], "worker")
+        self.assertIs(agents[0]["selectable"], True)
+        events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text().splitlines()]
+        names = [event["event"] for event in events]
+        self.assertIn("lifecycle_seed", names)
+        self.assertLess(names.index("lifecycle_seed"), names.index("node_start"))
+        seed = next(event for event in events if event["event"] == "lifecycle_seed")
+        self.assertEqual(seed["node_ids"], ["FIT", "DESIGN", "OWNER_GATE", "SCAFFOLD"])
+
+    def test_require_lifecycle_blocks_execution_nodes_until_owner_pass(self):
+        fx = RunnerFixture()
+        completed, payload = fx.run("""
+            export const meta = { name: 'blocked', description: 'owner gate', phases: [] }
+            return await agent('secret work', {
+              name: 'worker',
+              task: 'Do work',
+              role: 'worker',
+              phase: 'EXECUTE',
+            })
+        """, extra_cli=["--require-lifecycle"])
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertEqual((payload or {}).get("error", {}).get("code"), "OWNER_GATE_NOT_PASSED")
+        self.assertEqual(fx.calls(), [])
+
+    def test_fit_agent_promotes_lifecycle_node_and_owner_receipt_unlocks_execute(self):
+        fx = RunnerFixture()
+        receipt = "a" * 64
+        state_path = fx.cwd / "lifecycle-state.json"
+        state_path.write_text(json.dumps({
+            "nodes": {
+                "OWNER_GATE": {"status": "PASS", "receipt_sha256": receipt},
+                "SCAFFOLD": {"status": "PASS", "receipt_sha256": receipt},
+            }
+        }))
+        completed, payload = fx.run("""
+            export const meta = { name: 'host', description: 'fit then execute', phases: ['FIT', 'EXECUTE'] }
+            const fit = await agent('fit this task', {
+              name: 'fit',
+              task: 'Fit check',
+              role: 'ARCHITECT',
+              phase: 'FIT',
+            })
+            const work = await agent('do work', {
+              name: 'worker',
+              task: 'Do work',
+              role: 'worker',
+              phase: 'EXECUTE',
+            })
+            return { fit, work }
+        """, extra_cli=["--require-lifecycle", "--lifecycle-state", str(state_path)])
+        self.assertEqual(completed.returncode, 0, completed.stderr + completed.stdout)
+        run_dir = Path(payload["runDir"])
+        status = json.loads((run_dir / "live-status.json").read_text())
+        self.assertEqual(status["nodes"]["FIT"]["kind"], "lifecycle")
+        self.assertEqual(status["nodes"]["FIT"]["status"], "PASS")
+        self.assertEqual(status["nodes"]["OWNER_GATE"]["status"], "PASS")
+        self.assertEqual(len(fx.calls()), 2)
 
     def test_resume_misses_when_model_plan_model_or_effort_changes(self):
         fx = RunnerFixture()
@@ -599,7 +805,7 @@ class TestCodexRunner(unittest.TestCase):
         self.assertEqual(cache[0]["status"], "miss_failed")
         live_status = json.loads((Path(payload["runDir"]) / "live-status.json").read_text())
         self.assertEqual(live_status["status"], "failed")
-        self.assertEqual(next(iter(live_status["nodes"].values()))["status"], "failed")
+        self.assertEqual(next(value for value in live_status["nodes"].values() if value.get("kind") == "agent")["status"], "failed")
         events = [
             json.loads(line)
             for line in (Path(payload["runDir"]) / "events.jsonl").read_text().splitlines()
@@ -632,6 +838,255 @@ class TestCodexRunner(unittest.TestCase):
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["error"]["code"], "DRY_CHECK_FAILED")
         self.assertEqual(fx.calls(), [])
+
+    def test_grok_model_uses_grok_child_not_codex(self):
+        fx = RunnerFixture()
+        completed, payload = fx.run("""
+            export const meta = { name: 'grok-child', description: 'grok backend', phases: [] }
+            const schema = {
+              type: 'object',
+              required: ['pass', 'note'],
+              properties: { pass: { type: 'boolean' }, note: { type: 'string' } },
+            }
+            return await agent('evaluate with grok', {
+              name: 'g1',
+              task: 'Eval',
+              role: 'EVALUATOR',
+              model: 'grok-4.6',
+              effort: 'high',
+              schema,
+            })
+        """)
+        self.assertEqual(completed.returncode, 0, completed.stderr + completed.stdout)
+        self.assertEqual(payload["result"], {"pass": True, "note": "structured"})
+        self.assertEqual(fx.calls(), [])
+        grok_calls = fx.grok_calls()
+        self.assertEqual(len(grok_calls), 1)
+        argv = grok_calls[0]["argv"]
+        self.assertNotIn("exec", argv)
+        self.assertEqual(argv[argv.index("--output-format") + 1], "json")
+        self.assertEqual(argv[argv.index("--model") + 1], "grok-4.6")
+        self.assertEqual(argv[argv.index("--reasoning-effort") + 1], "high")
+        self.assertIn("--prompt-file", argv)
+        self.assertNotIn("--json-schema", argv)
+        self.assertIn("--always-approve", argv)
+        self.assertEqual(argv[argv.index("--permission-mode") + 1], "bypassPermissions")
+        self.assertEqual(argv[argv.index("--max-turns") + 1], "40")
+        self.assertIn("--verbatim", argv)
+
+    def test_frontier_ultra_effort_wires_xhigh_on_grok_and_codex(self):
+        fx = RunnerFixture()
+        schema = "{ type: 'object', required: ['pass', 'note'], properties: { pass: { type: 'boolean' }, note: { type: 'string' } } }"
+        completed, payload = fx.run(f"""
+            export const meta = {{ name: 'ultra', description: 'wire effort', phases: [] }}
+            const schema = {schema}
+            return await agent('hard judge', {{
+              name: 'x1', task: 'Judge', role: 'EVALUATOR', model: 'grok-4.6', effort: 'ultra', schema,
+            }})
+        """)
+        self.assertEqual(completed.returncode, 0, completed.stderr + completed.stdout)
+        argv = fx.grok_calls()[0]["argv"]
+        self.assertEqual(argv[argv.index("--reasoning-effort") + 1], "xhigh")
+
+    def test_grok_unwraps_structured_output_envelope(self):
+        fx = RunnerFixture()
+        envelope = json.dumps({
+            "text": "{\"ok\":true}",
+            "structuredOutput": {"pass": True, "note": "wrapped"},
+        })
+        completed, payload = fx.run("""
+            export const meta = { name: 'grok-wrap', description: 'unwrap', phases: [] }
+            const schema = {
+              type: 'object',
+              required: ['pass', 'note'],
+              properties: { pass: { type: 'boolean' }, note: { type: 'string' } },
+            }
+            return await agent('unwrap grok envelope', {
+              name: 'g2', task: 'Eval', role: 'EVALUATOR', model: 'grok-4.6', schema,
+            })
+        """, env={"FAKE_GROK_OUTPUT": envelope})
+        self.assertEqual(completed.returncode, 0, completed.stderr + completed.stdout)
+        self.assertEqual(payload["result"], {"pass": True, "note": "wrapped"})
+
+    def test_grok_extracts_verdict_from_text_when_structured_output_absent(self):
+        fx = RunnerFixture()
+        envelope = json.dumps({
+            "stopReason": "end_turn",
+            "num_turns": 15,
+            "text": "working...\n{\n  \"pass\": true,\n  \"note\": \"from-text\"\n}\n",
+        })
+        completed, payload = fx.run("""
+            export const meta = { name: 'grok-text', description: 'text extract', phases: [] }
+            const schema = {
+              type: 'object',
+              required: ['pass', 'note'],
+              properties: { pass: { type: 'boolean' }, note: { type: 'string' } },
+            }
+            return await agent('extract from text', {
+              name: 'g4', task: 'Eval', role: 'EVALUATOR', model: 'grok-4.6', schema,
+            })
+        """, env={"FAKE_GROK_OUTPUT": envelope})
+        self.assertEqual(completed.returncode, 0, completed.stderr + completed.stdout)
+        self.assertEqual(payload["result"], {"pass": True, "note": "from-text"})
+
+    def test_grok_null_structured_output_fails_closed(self):
+        fx = RunnerFixture()
+        envelope = json.dumps({"structuredOutput": None, "stopReason": "cancelled", "text": "null"})
+        completed, payload = fx.run("""
+            export const meta = { name: 'grok-null', description: 'null envelope', phases: [] }
+            const schema = {
+              type: 'object',
+              required: ['pass'],
+              properties: { pass: { type: 'boolean' } },
+            }
+            return await agent('null envelope', {
+              name: 'g3', task: 'Eval', role: 'EVALUATOR', model: 'grok-4.6', schema,
+            })
+        """, env={"FAKE_GROK_OUTPUT": envelope})
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertEqual(payload["error"]["code"], "GROK_OUTPUT_INVALID")
+
+    def test_child_stdout_streams_to_transcript_file_while_running(self):
+        import time
+        fx = RunnerFixture()
+        fx.codex_bin.write_text(textwrap.dedent("""\
+            #!/usr/bin/env node
+            const fs = require('node:fs')
+            const argv = process.argv.slice(2)
+            fs.appendFileSync(process.env.FAKE_CODEX_CALLS, JSON.stringify({ argv }) + '\\n')
+            process.stdout.write('CHUNK-ONE\\n')
+            setTimeout(() => {
+              const lastIndex = argv.indexOf('--output-last-message')
+              fs.writeFileSync(argv[lastIndex + 1], 'stream done')
+              process.stdout.write('CHUNK-TWO\\n')
+              process.exit(0)
+            }, 3000)
+        """))
+        fx.codex_bin.chmod(0o755)
+        proc = fx.run_async("""
+            export const meta = { name: 'stream', description: 'live transcript stream', phases: [] }
+            return await agent('stream test', { name: 's1', task: 'Stream', role: 'IMPLEMENTER' })
+        """)
+        try:
+            seen_early = False
+            deadline = time.monotonic() + 2.5
+            while time.monotonic() < deadline:
+                for stdout_file in fx.state_dir.glob("runs/*/transcripts/node-0001/stdout.txt"):
+                    if "CHUNK-ONE" in stdout_file.read_text():
+                        seen_early = True
+                        break
+                if seen_early:
+                    break
+                time.sleep(0.1)
+            out, err = proc.communicate(timeout=30)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+        self.assertTrue(seen_early, "child stdout must reach transcripts/<node>/stdout.txt while the child is still running")
+        self.assertEqual(proc.returncode, 0, err + out)
+        final = next(fx.state_dir.glob("runs/*/transcripts/node-0001/stdout.txt")).read_text()
+        self.assertIn("CHUNK-ONE", final)
+        self.assertIn("CHUNK-TWO", final)
+
+    def test_claude_child_fenced_json_result_is_extracted(self):
+        fx = RunnerFixture()
+        fenced = "```json\n{\n  \"pass\": true,\n  \"note\": \"fenced\"\n}\n```"
+        envelope = json.dumps({"type": "result", "result": fenced})
+        completed, payload = fx.run("""
+            export const meta = { name: 'claude-fence', description: 'fenced result envelope', phases: [] }
+            const schema = {
+              type: 'object',
+              required: ['pass', 'note'],
+              properties: { pass: { type: 'boolean' }, note: { type: 'string' } },
+            }
+            return await agent('judge', {
+              name: 'c1', task: 'Judge', role: 'EVALUATOR', model: 'opus', schema,
+            })
+        """, env={"FAKE_CLAUDE_OUTPUT": envelope})
+        self.assertEqual(completed.returncode, 0, completed.stderr + completed.stdout)
+        self.assertEqual(payload["result"], {"pass": True, "note": "fenced"})
+
+    def test_gemini_child_fenced_multiline_json_text_is_extracted(self):
+        fx = RunnerFixture()
+        fenced = "Here is the verdict:\n```json\n{\n  \"pass\": true,\n  \"note\": \"plain\"\n}\n```\nDone."
+        completed, payload = fx.run("""
+            export const meta = { name: 'gemini-fence', description: 'fenced plain stdout', phases: [] }
+            const schema = {
+              type: 'object',
+              required: ['pass', 'note'],
+              properties: { pass: { type: 'boolean' }, note: { type: 'string' } },
+            }
+            return await agent('judge', {
+              name: 'g1', task: 'Judge', role: 'EVALUATOR', model: 'gemini-2.5-flash', schema,
+            })
+        """, env={"FAKE_GEMINI_OUTPUT": fenced})
+        self.assertEqual(completed.returncode, 0, completed.stderr + completed.stdout)
+        self.assertEqual(payload["result"], {"pass": True, "note": "plain"})
+
+    def test_gemini_child_can_be_served_by_the_agy_shim(self):
+        shim = ROOT / "plugins/graph-run/skills/graph-run/scripts/agy_gemini_shim.sh"
+        fx = RunnerFixture()
+        fake_agy = fx.root / "fake-agy"
+        agy_calls = fx.root / "agy-calls.jsonl"
+        fake_agy.write_text(textwrap.dedent("""\
+            #!/usr/bin/env node
+            const fs = require('node:fs')
+            fs.appendFileSync(process.env.FAKE_AGY_CALLS, JSON.stringify({ argv: process.argv.slice(2) }) + '\\n')
+            process.stdout.write('```json\\n{"pass": true, "note": "via agy"}\\n```\\n')
+        """))
+        fake_agy.chmod(0o755)
+        fx.gemini_bin = shim  # 러너의 gemini 백엔드를 agy 심으로 바꿔 태운다
+        completed, payload = fx.run("""
+            export const meta = { name: 'agy-shim', description: 'gemini child via agy', phases: [] }
+            const schema = {
+              type: 'object',
+              required: ['pass', 'note'],
+              properties: { pass: { type: 'boolean' }, note: { type: 'string' } },
+            }
+            return await agent('judge', {
+              name: 'g1', task: 'Judge', role: 'EVALUATOR', model: 'gemini-2.5-flash', schema,
+            })
+        """, env={
+            "GRAPH_RUN_AGY_BIN": str(fake_agy),
+            "FAKE_AGY_CALLS": str(agy_calls),
+        })
+        self.assertEqual(completed.returncode, 0, completed.stderr + completed.stdout)
+        self.assertEqual(payload["result"], {"pass": True, "note": "via agy"})
+        argv = json.loads(agy_calls.read_text().splitlines()[-1])["argv"]
+        self.assertEqual(argv[argv.index("--model") + 1], "Gemini 3.7 Flash (High)")
+        self.assertEqual(argv[argv.index("--mode") + 1], "plan")
+
+    def test_one_graph_mixes_opus_gemini_grok_and_codex_children(self):
+        fx = RunnerFixture()
+        schema = "{ type: 'object', required: ['pass', 'note'], properties: { pass: { type: 'boolean' }, note: { type: 'string' } } }"
+        completed, payload = fx.run(f"""
+            export const meta = {{ name: 'mix', description: 'multi vendor', phases: ['Make'] }}
+            const schema = {schema}
+            const pick = await agent('pick one', {{ name: 'p1', task: 'Pick', role: 'ARCHITECT', phase: 'Make', model: 'opus', schema }})
+            const extract = await agent('extract facts', {{ name: 'm1', task: 'Extract', role: 'IMPLEMENTER', phase: 'Make', model: 'gemini-2.5-pro', schema }})
+            const judge = await agent('judge', {{ name: 'x1', task: 'Judge', role: 'EVALUATOR', phase: 'Make', model: 'grok-4.6', schema }})
+            const make = await agent('make json', {{ name: 'c1', task: 'Make', role: 'IMPLEMENTER', phase: 'Make', model: 'gpt-5.6-luna', schema }})
+            return {{ pick, extract, judge, make }}
+        """)
+        self.assertEqual(completed.returncode, 0, completed.stderr + completed.stdout)
+        self.assertEqual(len(fx.claude_calls()), 1)
+        self.assertEqual(len(fx.gemini_calls()), 1)
+        self.assertEqual(len(fx.grok_calls()), 1)
+        self.assertEqual(len(fx.calls()), 1)
+        claude_argv = fx.claude_calls()[0]["argv"]
+        self.assertEqual(claude_argv[claude_argv.index("--model") + 1], "opus")
+        gemini_argv = fx.gemini_calls()[0]["argv"]
+        self.assertEqual(gemini_argv[gemini_argv.index("--model") + 1], "gemini-2.5-pro")
+        status = json.loads((Path(payload["runDir"]) / "live-status.json").read_text())
+        models = {
+            node["name"]: node["model_requested"]
+            for node in status["nodes"].values()
+            if node.get("kind") == "agent"
+        }
+        self.assertEqual(models["p1"], "opus")
+        self.assertEqual(models["m1"], "gemini-2.5-pro")
+        self.assertEqual(models["x1"], "grok-4.6")
+        self.assertEqual(models["c1"], "gpt-5.6-luna")
 
 
 if __name__ == "__main__":
